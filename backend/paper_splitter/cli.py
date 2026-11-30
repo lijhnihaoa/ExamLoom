@@ -1,0 +1,75 @@
+import argparse
+import sys
+import webbrowser
+
+import uvicorn
+
+from sqlalchemy.engine import Engine
+
+from paper_splitter.config import load_config
+from paper_splitter.db import make_engine, session_scope
+from paper_splitter.services.paths import data_home
+from paper_splitter.services.reparse import reparse_paper
+
+
+def _build_engine_for_cli() -> Engine:
+    # 默认 sqlite:///{data_home}/paper_splitter.db ——与 web 服务一致
+    db_path = data_home() / 'paper_splitter.db'
+    return make_engine(f'sqlite:///{db_path}')
+
+
+def _list_all_paper_ids(engine) -> list[str]:
+    from paper_splitter.models.paper import Paper
+    with session_scope(engine) as s:
+        return [p.id for p in s.query(Paper).order_by(Paper.id).all()]
+
+
+def _serve(reload: bool = False) -> None:
+    data_home().mkdir(parents=True, exist_ok=True)
+    cfg = load_config()
+    url = f"http://{cfg.server.host}:{cfg.server.port}"
+    print(f"Paper Splitter starting on {url}" + (" (reload)" if reload else ""))
+    # reload 模式下不自动开浏览器：reloader 会父子双进程,避免开两次
+    if cfg.server.auto_open_browser and not reload:
+        webbrowser.open(url)
+    uvicorn.run(
+        "paper_splitter.main:create_app",
+        factory=True,
+        host=cfg.server.host,
+        port=cfg.server.port,
+        reload=reload,
+    )
+
+
+def _cmd_reparse(args: argparse.Namespace) -> None:
+    if not args.all and not args.paper_id:
+        print('ERROR: --all 或 --paper-id <id> 必选其一', file=sys.stderr)
+        sys.exit(2)
+    data_home().mkdir(parents=True, exist_ok=True)
+    engine = _build_engine_for_cli()
+    if args.all:
+        ids = _list_all_paper_ids(engine)
+    else:
+        ids = [args.paper_id]
+    for pid in ids:
+        try:
+            stats = reparse_paper(engine, pid)
+            print(f'{pid}: {stats}')
+        except FileNotFoundError as e:
+            print(f'{pid}: SKIP ({e})', file=sys.stderr)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog='paper-splitter')
+    parser.add_argument('--reload', action='store_true',
+                        help='开发模式：代码改动自动重启（生产/打包勿用）')
+    sub = parser.add_subparsers(dest='cmd')
+    rp = sub.add_parser('reparse', help='重解析已上传试卷，覆盖 blocks（保留 id）')
+    g = rp.add_mutually_exclusive_group()
+    g.add_argument('--all', action='store_true', help='重解析所有试卷')
+    g.add_argument('--paper-id', help='只重解析指定 id 的试卷')
+    args = parser.parse_args()
+    if args.cmd == 'reparse':
+        _cmd_reparse(args)
+    else:
+        _serve(reload=args.reload)

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>{{ project.name }}</title>
+  <link rel="stylesheet" href="{{ css_path }}">
+  <style>
+    .fx-img    { height: {{ sizing.fx_img_h_em }}em; }
+    .fx-inline { height: {{ sizing.fx_inline_h_em }}em; }
+    .block-img { max-width: {{ sizing.block_max_width_pct }}%; }
+  </style>
+</head>
+<body>
+  {% if effective_mode == 'append_end' %}
+    <section class="questions">
+      {% for item in rows if item.slot == 'question' %}
+        {% include "_block.html.j2" %}
+      {% endfor %}
+    </section>
+    {% set answer_rows = rows | selectattr('slot', 'equalto', 'answer') | list %}
+    {% if answer_rows %}
+      <section class="answers">
+        <h2>参考答案</h2>
+        {% for item in answer_rows %}
+          {% include "_block.html.j2" %}
+        {% endfor %}
+      </section>
+    {% endif %}
+    {% if answer_summary %}
+      <section class="answer-summary">
+        <b>选择/填空答案：</b>
+        {% for a in answer_summary %}
+          <span class="ans-chip">{{ a.n }}. {{ a.html }}</span>
+        {% endfor %}
+      </section>
+    {% endif %}
+  {% elif effective_mode == 'hidden' %}
+    <section class="questions">
+      {% for item in rows if item.slot == 'question' %}
+        {% include "_block.html.j2" %}
+        {% if item.is_big_question %}
+          {% for _ in range(student_answer_lines) %}
+            <p class="student-line">&nbsp;</p>
+          {% endfor %}
+        {% endif %}
+      {% endfor %}
+    </section>
+  {% else %}
+    <section class="mixed">
+      {% for item in rows %}
+        {% include "_block.html.j2" %}
+        {% if item.slot == 'question' and item.answer_text %}
+          <div class="answer-line"><b>答案：</b>{{ item.answer_html }}</div>
+        {% endif %}
+      {% endfor %}
+    </section>
+  {% endif %}
+</body>
+</html>

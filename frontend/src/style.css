@@ -1,0 +1,108 @@
+:root {
+  /* ===== Primary (Brand) ===== */
+  --color-primary-50:  #eef2ff;
+  --color-primary-200: #c7d2fe;
+  --color-primary-400: #818cf8;
+  --color-primary-500: #6366f1;
+  --color-primary-600: #4f46e5;
+  --color-primary-700: #4338ca;
+
+  /* ===== Neutral Gray ===== */
+  --color-white:    #ffffff;
+  --color-gray-25:  #fafafa;
+  --color-gray-50:  #f9fafb;
+  --color-gray-100: #f3f4f6;
+  --color-gray-200: #e6e8eb;
+  --color-gray-300: #d1d5db;
+  --color-gray-400: #9ca3af;
+  --color-gray-500: #6b7280;
+  --color-gray-600: #4b5563;
+  --color-gray-700: #374151;
+  --color-gray-900: #1a1f2c;
+
+  /* ===== Semantic ===== */
+  --color-green-bg:     #d1fae5;
+  --color-green-fg:     #065f46;
+  --color-green-border: #a7f3d0;
+
+  --color-amber-bg:     #fef3c7;
+  --color-amber-fg:     #92400e;
+  --color-amber-border: #fde68a;
+
+  --color-blue-bg:      #dbeafe;
+  --color-blue-fg:      #1e40af;
+  --color-blue-border:  #bfdbfe;
+
+  --color-violet-bg:    #ede9fe;
+  --color-violet-fg:    #5b21b6;
+  --color-violet-border:#ddd6fe;
+
+  --color-rose-bg:      #ffe4e6;
+  --color-rose-fg:      #9f1239;
+  --color-rose-border:  #fecdd3;
+
+  --color-red-bg:       #fee2e2;
+  --color-red-fg:       #991b1b;
+  --color-red-border:   #fecaca;
+
+  /* ===== Typography ===== */
+  --font-sans: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --text-xs:   10px;
+  --text-sm:   11px;
+  --text-base: 12px;
+  --text-md:   13px;
+  --text-lg:   14px;
+
+  /* ===== Spacing ===== */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* ===== Radius ===== */
+  --radius-sm:   3px;
+  --radius-base: 4px;
+  --radius-md:   5px;
+  --radius-lg:   6px;
+
+  /* ===== Shadow ===== */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow-md: 0 2px 6px rgba(99, 102, 241, 0.08);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.10), 0 2px 6px rgba(0, 0, 0, 0.04);
+
+  /* ===== Transitions ===== */
+  --transition-base: 120ms ease;
+  --transition-slow: 150ms ease;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  color: var(--color-gray-900);
+  background: var(--color-white);
+}
+
+* { box-sizing: border-box; }
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+/* ===== Skeleton shimmer keyframes（公用） ===== */
+@keyframes shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* ===== 拖入 BlockGrid 角标 pulse keyframes ===== */
+@keyframes badgePulse {
+  0%   { transform: scale(0.6); opacity: 0; }
+  40%  { transform: scale(1.2); opacity: 1; box-shadow: 0 0 0 6px rgba(99,102,241,0.25); }
+  100% { transform: scale(1.0); opacity: 1; box-shadow: 0 0 0 0 rgba(99,102,241,0); }
+}

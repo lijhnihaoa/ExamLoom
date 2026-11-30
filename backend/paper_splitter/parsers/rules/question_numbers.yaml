@@ -1,0 +1,18 @@
+rules:
+  - name: arabic_dot
+    pattern: '^\s*([1-9]\d{0,2})\s*[\.．、]\s*\S'
+    weight: 1.0
+    scope: main
+  - name: arabic_paren
+    pattern: '^\s*[（(]([1-9]\d{0,2})[）)]\s*'
+    weight: 0.9
+    scope: sub
+  - name: chinese_question
+    pattern: '^\s*第\s*([1-9]\d{0,2})\s*[题道]'
+    weight: 0.95
+    scope: main
+  - name: circled
+    pattern: '^\s*[①②③④⑤⑥⑦⑧⑨⑩]\s*'
+    weight: 0.7
+    scope: sub
+    circled_map: "①②③④⑤⑥⑦⑧⑨⑩"

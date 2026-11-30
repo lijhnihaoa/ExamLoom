@@ -1,0 +1,29 @@
+<article class="block block-{{ item.slot }} block-{{ item.block.type }}">
+  {% if item.slot == 'question' %}
+    <span class="num">{{ item.display_number }}.</span>
+  {% else %}
+    <span class="num ans">答 {{ item.display_number }}.</span>
+  {% endif %}
+  {% if item.block.source_label %}
+    <span class="src">（{{ item.block.source_label }}）</span>
+  {% endif %}
+  {% if item.block.type == 'image' and item.block.image_path %}
+    <img
+      src="{{ item.block.image_path }}"
+      style="max-width: {{ item.block_image_parts[0].display_width_pct if item.block_image_parts else sizing.block_max_width_pct }}%"
+      alt="block"
+    >
+  {% else %}
+    <div class="body">{{ item.content_html }}</div>
+    {% if item.block_image_parts %}
+      {% for img in item.block_image_parts %}
+        <img
+          class="block-img"
+          src="file://{{ img.path }}"
+          style="max-width: {{ img.display_width_pct }}%"
+          alt="block"
+        >
+      {% endfor %}
+    {% endif %}
+  {% endif %}
+</article>

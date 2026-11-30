@@ -1,0 +1,8 @@
+/LICENSE text eol=lf
+/packaging/windows/licenses/*.txt text eol=lf
+# Keep verbatim upstream legal notices, including their original whitespace.
+/packaging/windows/licenses/*.txt -whitespace
+*.docx binary
+*.pdf binary
+*.bin binary
+*.png binary

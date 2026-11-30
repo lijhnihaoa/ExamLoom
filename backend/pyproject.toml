@@ -1,0 +1,44 @@
+[project]
+name = "paper-splitter"
+version = "1.2.0"
+license = "AGPL-3.0-only"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.29",
+  "sqlalchemy>=2.0",
+  "alembic>=1.13",
+  "pydantic>=2.6",
+  "pydantic-settings>=2.2",
+  "pyyaml>=6.0",
+  "structlog>=24.1",
+  "python-multipart>=0.0.9",
+  "sse-starlette>=2.0",
+  "pymupdf>=1.24",
+  "pdfplumber>=0.11",
+  "python-docx>=1.1",
+  "pillow>=10.3",
+  "python-ulid>=2.7",
+  "jinja2>=3.1",
+  "weasyprint>=60",
+  "psutil>=5.9",
+  "beautifulsoup4>=4.12",
+  "olefile>=0.47",
+]
+
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["paper_splitter*"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.1", "pytest-asyncio>=0.23", "pytest-xdist>=3.6", "httpx>=0.27", "ruff>=0.4"]
+
+[project.scripts]
+paper-splitter = "paper_splitter.cli:main"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

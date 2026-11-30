@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# 自动运行 backend pytest, 失败则阻止 push。
+# 紧急绕过用 `git push --no-verify` (慎用)。
+
+set -e
+REPO=$(git rev-parse --show-toplevel)
+cd "$REPO/backend"
+
+if [ ! -d ".venv" ]; then
+  echo "⚠ backend/.venv 不存在, 跳过 pytest"
+  exit 0
+fi
+
+source .venv/bin/activate
+# -n auto: 按 CPU 核数并行跑,大幅缩短全量耗时;未装 pytest-xdist 时回落单进程。
+if python -c "import xdist" 2>/dev/null; then
+  PYTEST_ARGS="-n auto -x --tb=short"
+  echo "⏳ 跑 pytest (并行 -n auto)..."
+else
+  PYTEST_ARGS="-x --tb=short"
+  echo "⏳ 跑 pytest..."
+fi
+if ! pytest $PYTEST_ARGS; then
+  echo ""
+  echo "❌ 测试未通过, push 已阻止。"
+  echo "   修好后再 push, 或本次跳过用 'git push --no-verify' (慎用)。"
+  exit 1
+fi
+echo "✓ 测试通过"
