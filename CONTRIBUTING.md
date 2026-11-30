@@ -71,27 +71,16 @@ npm run dev -- --port 5173 --strictPort
 
 ## 构建 Windows 安装包
 
-使用与版本匹配的 `PaperMaker-版本号-windows-x64-build-kit.zip`。将整个 ZIP 解压到有写权限的较短目录，例如 `C:\PMKit`。在 Windows 10/11 x64 的 PowerShell 中运行：
+用户只需把 `PaperSplitter-Setup-v版本号.exe` 拷到 Windows 10/11 x64 电脑上，双击即可离线安装。
 
-```powershell
-cd C:\PMKit
-.\build.cmd
-```
-
-脚本先核对依赖文件，再从本地缓存安装前端依赖，用本地 wheel 创建独立的 Python 环境，最后编译安装程序。产物在 `Output\PaperSplitter-Setup-v版本号.exe`。可编辑 `source\` 后重新编译，保留同名产物时可运行下面的命令指定另一输出目录。原始依赖目录可重复使用。
-
-```powershell
-.\source\packaging\windows\build.ps1 -DepsDir .\deps -OutputDir .\Output2
-```
-
-**维护者更新构建包。** 在联网的 Windows x64 准备机上，从仓库根目录运行下面的命令。Python 3.11 或以上和 Git 只用于准备材料。使用上游干净发行目录。当前锁定 GTK for Windows 2022-01-04、LibreOffice Writer 26.2.4.2 x64 和 Microsoft VC++ 14.50.35719 x64 Minimum Runtime 安装介质中的 `cab1.cab`。其余工具的版本和校验值保存在准备脚本中。
+维护者可以在联网的 Windows x64 电脑上从源码构建这个安装程序。准备 Python 3.11 或以上、GTK for Windows 2022-01-04、LibreOffice Writer 26.2.4.2 x64 和 Microsoft VC++ 14.50.35719 x64 Minimum Runtime 的 `cab1.cab`。在仓库根目录运行下列命令，将示例中的路径替换为实际目录。首次构建时运行前三条准备脚本，以后依赖版本相同可直接运行 `build.ps1`。
 
 ```powershell
 $deps = 'D:\PaperMaker-kit\deps'
 .\packaging\windows\offline\prepare-python.ps1 -DepsDir $deps
 .\packaging\windows\offline\prepare-node-inno.ps1 -DepsDir $deps
 py -3.11 packaging/windows/offline/prepare-native.py --deps $deps --gtk 'D:\upstream\GTK' --libreoffice 'D:\upstream\LibreOffice' --vc-cab 'D:\upstream\vcRuntimeMinimum_amd64\cab1.cab'
-py -3.11 packaging/windows/offline/create-kit.py --deps $deps --output D:\PaperMaker-kit\PaperMaker-1.2.0-windows-x64-build-kit.zip
+.\packaging\windows\build.ps1 -DepsDir $deps -OutputDir .\packaging\windows\Output
 ```
 
-`create-kit.py` 打包当前 Git 提交的源码和准备好的依赖。ZIP 内的 `KIT-INFO.json` 记录源码提交和依赖散列。发行时把安装包、构建包、SHA-256 校验文件以及所需的对应源码材料放在同一下载页。[第三方声明](THIRD_PARTY_NOTICES.md)
+在 `packaging/windows/Output/` 取得安装程序。公开发行时，在同一下载页提供安装包、SHA-256 校验值和所需的对应源码材料。[第三方声明](THIRD_PARTY_NOTICES.md)

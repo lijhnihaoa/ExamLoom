@@ -28,7 +28,7 @@
 
 Windows x64 安装包还使用 Microsoft Visual C++ x64 运行库 14.50.35719，DLL 随应用和 LibreOffice 放在各自的程序目录。各 DLL 的 SHA-256 位于安装后的 `licenses/inventory.json`。微软组件按其单独的再分发条款使用。[Microsoft Visual C++ 运行库分发说明](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files)
 
-维护者构建包中的 CPython 3.11.18 来自 [python-build-standalone 20261124](https://github.com/astral-sh/python-build-standalone/releases/tag/20261124)。Python 声明及 wheel 保留在 `deps/python`、`deps/wheels`。Node.js、npm、Lightning CSS 和 Inno Setup 的准确版本、许可与对应源码入口见构建包内的 `deps/NODE-INNO.md`。
+本版使用 CPython 3.11.18，安装后可在 `licenses/python/CPython-LICENSE.txt` 查看许可。构建工具的版本、许可与源码入口见 [CPython 发行来源](https://github.com/astral-sh/python-build-standalone/releases/tag/20261124) 和 [Node.js、npm、Lightning CSS 与 Inno Setup 声明](packaging/windows/offline/node-inno.md)。
 
 1. 在同一下载页把该安装包与其完整 Corresponding Source 并列提供，供接收者免费取得（AGPLv3 第 6(d) 条）。标明准确的项目提交、发行包版本和校验值；包括构建、安装及控制这些过程所需的脚本、补丁，以及构成覆盖作品的依赖源码。只附 GitHub 主页、当前主分支或一份依赖清单不能说明该二进制对应的源码。
 2. 同时说明如何取得所捆绑 LibreOffice 的确切源码（MPL 2.0 第 3.2 条）以及按各自条款需要提供的原生库源码。核对 PyMuPDF 内含的 MuPDF、字体/编解码库，GTK 及其 DLL、CPython 和 wheel 内原生组件；必要时补齐各发行版的许可和通知，保留 LGPL 等条款要求的替换、重新链接和源码获取条件。不要从安装器供应商的一页链接推断所有组件都已满足分发条件。
