@@ -118,8 +118,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="new or empty staging directory")
     parser.add_argument("--frontend", type=Path, default=REPO / "frontend")
     parser.add_argument("--libreoffice", type=Path, default=HERE / "vendor" / "libreoffice")
-    parser.add_argument("--gtk-bin", type=Path, default=Path(os.environ.get(
-        "GTK3_RUNTIME_BIN", r"C:\Program Files\GTK3-Runtime Win64\bin")))
+    parser.add_argument("--gtk-bin", type=Path, required=True)
+    parser.add_argument("--vc-runtime", type=Path, required=True)
     args = parser.parse_args()
     out = args.output.resolve()
     if out.exists() and any(out.iterdir()):
@@ -144,14 +144,19 @@ def main():
     }
     import pymupdf
     inventory["mupdf_version"] = pymupdf.mupdf_version
-    if args.gtk_bin.is_dir():
-        inventory["gtk_dlls_sha256"] = {
-            dll.name: digest(dll) for dll in sorted(args.gtk_bin.glob("*.dll"))
+    for name, folder, required in (("gtk", args.gtk_bin, "libpangoft2-1.0-0.dll"),
+                                   ("vc_runtime", args.vc_runtime, "msvcp140.dll")):
+        if not (folder / required).is_file():
+            raise FileNotFoundError(folder / required)
+        inventory[name + "_dlls_sha256"] = {
+            dll.name: digest(dll) for dll in sorted(folder.glob("*.dll"))
         }
-        vendor_notice = args.gtk_bin.parent / "gtk3-runtime" / "license.txt"
-        if vendor_notice.is_file():
-            copy(vendor_notice, out / "gtk" / "runtime-notice.txt")
-        review.append("GTK runtime: match DLLs to upstream terms, notices and corresponding sources.")
+    copy(args.gtk_bin.parent / "gtk3-runtime/license.txt", out / "gtk/runtime-notice.txt")
+    # Some standalone Python builds ship additional notices beside the interpreter.
+    for notice in Path(sys.base_prefix).glob("LICENSE*"):
+        if notice.is_file() and notice.name.lower() != "license.txt":
+            copy(notice, out / "python" / notice.name)
+    review.append("GTK runtime: match DLLs to upstream terms, notices and corresponding sources.")
     review.append("Supply matching Corresponding Source, build scripts and required third-party source access separately.")
     (out / "inventory.json").write_text(json.dumps(inventory, ensure_ascii=False,
         indent=2, sort_keys=True) + "\n", encoding="utf-8")

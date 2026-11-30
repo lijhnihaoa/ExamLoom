@@ -1,6 +1,6 @@
 # PyInstaller spec —— 在 Windows 构建机上：
 #   cd backend && pyinstaller ../packaging/windows/PaperSplitter.spec
-# 前置：已 `pip install -e .`，已 npm run build 出 frontend/dist，已装 GTK3 Runtime。
+# 构建入口 build.ps1 同时指定离线 GTK 目录、Python 环境和已构建的前端。
 import os
 from pathlib import Path
 
@@ -31,13 +31,16 @@ for pkg in ("weasyprint",):
 
 # GTK3 运行库：weasyprint 回退路径依赖（libgobject/pango/cairo 等），不在 weasyprint 包内，
 # 需从 GTK3 Runtime 的 bin 目录收集进冻结包，才能在未装 GTK 的干净机器上跑回退。
-# 路径可用环境变量 GTK3_RUNTIME_BIN 覆盖；目录不存在时静默跳过（如 Linux/Mac 开发机）。
-import glob as _glob
-
-_gtk_bin = os.environ.get("GTK3_RUNTIME_BIN", r"C:\Program Files\GTK3-Runtime Win64\bin")
-if os.path.isdir(_gtk_bin):
-    for _dll in _glob.glob(os.path.join(_gtk_bin, "*.dll")):
-        binaries.append((_dll, "."))
+gtk_bin = Path(os.environ["GTK3_RUNTIME_BIN"])
+fonts = gtk_bin.parent / "etc" / "fonts"
+for required in ("libgobject-2.0-0.dll", "libpango-1.0-0.dll", "libpangoft2-1.0-0.dll",
+                 "libharfbuzz-0.dll", "libfontconfig-1.dll"):
+    if not (gtk_bin / required).is_file():
+        raise FileNotFoundError(gtk_bin / required)
+if not (fonts / "fonts.conf").is_file():
+    raise FileNotFoundError(fonts / "fonts.conf")
+binaries += [(str(dll), ".") for dll in sorted(gtk_bin.glob("*.dll"))]
+datas.append((str(fonts), "etc/fonts"))
 
 hiddenimports = []
 for pkg in ("uvicorn", "weasyprint", "pymupdf", "fitz", "pdfplumber",

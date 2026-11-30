@@ -15,6 +15,9 @@
 #ifndef NoticesDir
   #define NoticesDir "..\..\backend\build\release-notices"
 #endif
+#ifndef VCRuntimeDir
+  #error VCRuntimeDir is required
+#endif
 
 [Setup]
 AppName={#AppName}
@@ -23,6 +26,10 @@ AppPublisher=PaperSplitter
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 PrivilegesRequired=admin
+PrivilegesRequiredOverridesAllowed=commandline
+ArchitecturesAllowed=x64compatible
+AllowNoIcons=yes
+CloseApplications=yes
 OutputDir=Output
 OutputBaseFilename={#AppName}-Setup-v{#AppVersion}
 Compression=lzma2
@@ -40,6 +47,9 @@ Name: "chs"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 Source: "{#AppDist}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs
 ; 捆绑 LibreOffice —— 落到 {app}\libreoffice，与 launcher 的 PAPER_SPLITTER_SOFFICE 一致
 Source: "{#LibreOfficeDir}\*"; DestDir: "{app}\libreoffice"; Flags: recursesubdirs createallsubdirs
+; LibreOffice 是独立进程，从自身目录加载 C++ 运行库。冻结程序的副本位于 _internal。
+Source: "{#VCRuntimeDir}\*.dll"; DestDir: "{app}\libreoffice\program"; Flags: ignoreversion
+Source: "..\..\backend\tests\fixtures\papers\sample.docx"; DestDir: "{app}\examples"; Flags: ignoreversion
 ; 原版上游声明留在 LibreOffice 树；构建依赖的声明由 collect_notices.py 收集。
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -50,7 +60,7 @@ Source: "{#NoticesDir}\*"; Excludes: "inventory.json"; DestDir: "{app}\licenses"
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
-Name: "{commondesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加图标:"
@@ -64,20 +74,6 @@ Filename: "{app}\{#AppExe}"; Description: "立即启动 {#AppName}"; Flags: nowa
 [Code]
 var
   DeleteDataCheckBox: TNewCheckBox;
-
-// 安装前：强制结束正在运行的旧版本，避免文件被占用导致覆盖失败、反复重试。
-// 用 taskkill /F /T 按镜像名连同子进程（soffice.exe 等）一起结束；
-// 进程不存在时 taskkill 返回 128，忽略即可。
-function PrepareToInstall(var NeedsRestart: Boolean): String;
-var
-  ResultCode: Integer;
-begin
-  Result := '';
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM "{#AppExe}"', '',
-       SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  // 给系统一点时间释放文件句柄，避免紧接着的复制仍报占用
-  Sleep(500);
-end;
 
 procedure InitializeUninstallProgressForm();
 begin
@@ -96,18 +92,7 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;
-  ResultCode: Integer;
 begin
-  // 卸载前（usUninstall 在删文件之前触发）：结束正在运行的 PaperSplitter，
-  // 连同子进程（soffice.exe 等）一起 /T 关掉，避免文件被占用导致删除失败。
-  // 与安装前 PrepareToInstall 的 taskkill 逻辑一致；进程不存在时返回 128,忽略。
-  if CurUninstallStep = usUninstall then
-  begin
-    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM "{#AppExe}"', '',
-         SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Sleep(500);
-  end;
-
   if CurUninstallStep = usPostUninstall then
   begin
     if DeleteDataCheckBox.Checked then

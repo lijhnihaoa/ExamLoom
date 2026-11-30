@@ -48,6 +48,8 @@ def main() -> None:
 
     # 1) 前端目录：打包后 frontend/dist 收进 _MEIPASS
     os.environ.setdefault("PAPER_SPLITTER_FRONTEND_DIST", str(base / "frontend" / "dist"))
+    if getattr(sys, "frozen", False):
+        os.environ.setdefault("FONTCONFIG_PATH", str(base / "etc" / "fonts"))
 
     # 2) 捆绑 soffice：安装目录 <exe目录>\libreoffice\program\soffice.exe
     soffice = exe_dir / "libreoffice" / "program" / "soffice.exe"

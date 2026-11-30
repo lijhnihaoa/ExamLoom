@@ -1202,7 +1202,8 @@ def _batch_wmf_to_png(blocks: list[ParsedBlock]) -> None:
     if not wmf_srcs:
         return
 
-    soffice = shutil.which('soffice')
+    from paper_splitter.services.formula_preview import _resolve_soffice
+    soffice = _resolve_soffice()
     if soffice is None:
         return
 
@@ -1232,7 +1233,8 @@ def _batch_wmf_to_png(blocks: list[ParsedBlock]) -> None:
             })
             try:
                 subprocess.run(
-                    [soffice, '--headless', '--convert-to', 'png',
+                    [soffice, f'-env:UserInstallation={lo_home.resolve().as_uri()}',
+                     '--headless', '--convert-to', 'png',
                      '--outdir', str(tmp), *[str(s) for s in srcs]],
                     check=True, capture_output=True, timeout=300, env=env,
                 )

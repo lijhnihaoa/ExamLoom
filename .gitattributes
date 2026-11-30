@@ -6,3 +6,5 @@
 *.pdf binary
 *.bin binary
 *.png binary
+/packaging/windows/offline/requirements-win-x64.lock text eol=lf
+/frontend/package-lock.json text eol=lf

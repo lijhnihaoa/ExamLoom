@@ -71,11 +71,27 @@ npm run dev -- --port 5173 --strictPort
 
 ## 构建 Windows 安装包
 
-在 Windows x64 上准备好上述 Python 和 Node.js 环境、PyInstaller、GTK3 Runtime 和 Inno Setup 6。将含 Writer 的完整 LibreOffice 发行目录放在 `packaging/windows/vendor/libreoffice/`，其中应有 `program/soffice.exe` 和原版许可文件。在仓库根目录、已激活的 Python 环境中运行：
+使用与版本匹配的 `PaperMaker-版本号-windows-x64-build-kit.zip`。将整个 ZIP 解压到有写权限的较短目录，例如 `C:\PMKit`。在 Windows 10/11 x64 的 PowerShell 中运行：
 
 ```powershell
-python -m pip install pyinstaller
-powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
+cd C:\PMKit
+.\build.cmd
 ```
 
-安装程序写入 `packaging/windows/Output/`。需要保留已有的同名文件时，通过 `-OutputDir` 指定新目录。对外分发前应核对本次的 `inventory.json`、随安装包提供的许可与对应源码。[第三方声明](THIRD_PARTY_NOTICES.md)
+脚本先核对依赖文件，再从本地缓存安装前端依赖，用本地 wheel 创建独立的 Python 环境，最后编译安装程序。产物在 `Output\PaperSplitter-Setup-v版本号.exe`。可编辑 `source\` 后重新编译，保留同名产物时可运行下面的命令指定另一输出目录。原始依赖目录可重复使用。
+
+```powershell
+.\source\packaging\windows\build.ps1 -DepsDir .\deps -OutputDir .\Output2
+```
+
+**维护者更新构建包。** 在联网的 Windows x64 准备机上，从仓库根目录运行下面的命令。Python 3.11 或以上和 Git 只用于准备材料。使用上游干净发行目录。当前锁定 GTK for Windows 2022-01-04、LibreOffice Writer 26.2.4.2 x64 和 Microsoft VC++ 14.50.35719 x64 Minimum Runtime 安装介质中的 `cab1.cab`。其余工具的版本和校验值保存在准备脚本中。
+
+```powershell
+$deps = 'D:\PaperMaker-kit\deps'
+.\packaging\windows\offline\prepare-python.ps1 -DepsDir $deps
+.\packaging\windows\offline\prepare-node-inno.ps1 -DepsDir $deps
+py -3.11 packaging/windows/offline/prepare-native.py --deps $deps --gtk 'D:\upstream\GTK' --libreoffice 'D:\upstream\LibreOffice' --vc-cab 'D:\upstream\vcRuntimeMinimum_amd64\cab1.cab'
+py -3.11 packaging/windows/offline/create-kit.py --deps $deps --output D:\PaperMaker-kit\PaperMaker-1.2.0-windows-x64-build-kit.zip
+```
+
+`create-kit.py` 打包当前 Git 提交的源码和准备好的依赖。ZIP 内的 `KIT-INFO.json` 记录源码提交和依赖散列。发行时把安装包、构建包、SHA-256 校验文件以及所需的对应源码材料放在同一下载页。[第三方声明](THIRD_PARTY_NOTICES.md)
