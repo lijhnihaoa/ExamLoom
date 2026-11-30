@@ -76,6 +76,14 @@ def build(deps, output):
         run(npm + ["run", "build"], FRONTEND)
         print("[2/4] Backend (hashed local wheels)", flush=True)
         run([sys.executable, "-I", "-B", "-m", "venv", venv])
+        # CPython 3.8+ does not use PATH when loading a .pyd's dependencies.
+        # This also applies to PyInstaller's child interpreters during analysis.
+        search_path = venv / "Lib/site-packages/papermaker_build_dlls.pth"
+        vc_dir = ascii(str(deps / "vc-runtime"))
+        search_path.write_text(
+            f"import os; os._papermaker_build_dlls = os.add_dll_directory({vc_dir})\n",
+            encoding="ascii",
+        )
         pip = [python, "-I", "-m", "pip", "--isolated", "--disable-pip-version-check"]
         run(pip + ["install", "--no-cache-dir", "--no-index", "--find-links", deps / "wheels",
                    "--require-hashes", "-r", lock])
