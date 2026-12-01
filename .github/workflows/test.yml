@@ -1,26 +1,76 @@
 name: test
+
 on:
-  push: { branches: [main, master] }
+  push:
+    branches: [main, master]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: papermaker-ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  backend:
+  policy:
     runs-on: ubuntu-latest
-    defaults: { run: { working-directory: backend } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: '3.11' }
-      - run: pip install -e ".[dev]"
-      - run: pytest -v
+        with:
+          python-version: '3.11'
+      - name: 检查公开仓库策略
+        run: python tools/check_public_repo.py
+
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 安装后端开发依赖
+        run: python -m pip install -e ".[dev]"
+      - name: 运行后端测试
+        run: python -m pytest -q
 
   frontend:
     runs-on: ubuntu-latest
-    defaults: { run: { working-directory: frontend } }
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: '22' }
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 安装前端依赖
+        run: npm ci
+      - name: 运行前端测试
+        run: npm test -- --run
+      - name: 构建前端
+        run: npm run build
+
+  passed:
+    name: ci passed
+    if: always()
+    needs: [backend, frontend, policy]
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检查必需任务结果
+        run: |
+          for result in ${{ join(needs.*.result, ' ') }}; do
+            case "$result" in
+              success | skipped) ;;
+              *)
+                echo "任务结果为 $result，CI 未通过" >&2
+                exit 1
+                ;;
+            esac
+          done

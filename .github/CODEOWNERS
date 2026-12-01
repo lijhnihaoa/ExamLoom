@@ -1,0 +1,8 @@
+# 默认维护者。启用分支保护的 Code owner review 后，这些路径需要维护者审核。
+* @lijhnihaoa
+
+# 影响数据、界面、安装包和公开设计的修改单独列出，便于后续增加维护者。
+/backend/ @lijhnihaoa
+/frontend/ @lijhnihaoa
+/packaging/ @lijhnihaoa
+/docs/ @lijhnihaoa

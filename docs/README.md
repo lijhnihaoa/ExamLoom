@@ -14,5 +14,6 @@
 | 想让旧卷退出列表，同时保留成品供重印，要选择归档还是删除？ | [归档、删除与组卷引用](design/archive-lifecycle.md) |
 | 同一道题用两次，题号、答案和来源标签如何对应？ | [组卷与导出](design/composition-and-export.md) |
 | 修改拆题规则后，如何区分解析变化与输入文件变化？ | [解析快照的比较规则](design/parser-snapshots.md) |
+| 外部贡献者怎样提交修改？PR 会自动检查什么？ | [贡献与自动审核](design/contribution-and-review.md) |
 
 首次使用请看[项目首页](../README.md)。开发环境和测试命令见[贡献指南](../CONTRIBUTING.md)。

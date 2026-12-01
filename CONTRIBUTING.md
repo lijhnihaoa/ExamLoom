@@ -56,8 +56,9 @@ npm run dev -- --port 5173 --strictPort
 
 | 位置 | 要运行的检查 |
 | --- | --- |
+| 仓库根目录 | Windows：`py -3.11 tools/check_public_repo.py`；macOS/Linux：`python tools/check_public_repo.py`，检查公开文件、设计文档链接和设计索引。 |
 | `backend/` | Windows：`.\.venv\Scripts\python.exe -m pytest`；macOS/Linux：在已激活的虚拟环境中运行 `python -m pytest`。沿用上面的开发数据目录。 |
-| `frontend/` | `npm test` 运行 Vitest；`npm run build` 检查 TypeScript 类型并生成前端静态文件。 |
+| `frontend/` | `npm test -- --run` 运行 Vitest；`npm run build` 检查 TypeScript 类型并生成前端静态文件。 |
 
 回归测试可以使用[仓库内的自制样本](backend/tests/fixtures/papers/)。有授权的原卷可放在本地 `test_paper/`。在仓库根目录运行 `python tools/update_snapshots.py --list` 查看状态。原卷未变而解析规则改变时，先用 `--force --dry-run` 查看摘要，再按文件名生成并检查新基线。原卷和对应的 `backend/tests/snapshots/` 均由本机保管。[快照比较规则](docs/design/parser-snapshots.md)
 
@@ -65,9 +66,15 @@ npm run dev -- --port 5173 --strictPort
 
 ## 提交 Pull Request
 
-一次 PR 集中解决一个问题。请写清楚修改前后有什么不同，并列出运行过的检查。修复解析问题时，尽量增加能复现问题的自编小样本或测试；改动界面时，可以附上使用示例数据的前后截图。修改数据库结构时，请一并提交 [Alembic 迁移](backend/migrations/versions/)。
+一次 PR 集中解决一个问题。请使用仓库的 PR 模板，用简体中文写清楚修改前后的行为、问题触发条件和实际运行过的检查。修复解析问题时，尽量增加能复现问题的自编小样本或测试；改动界面时，写出可复现路径并附上使用自制样本的前后截图。修改数据库结构时，请一并提交 [Alembic 迁移](backend/migrations/versions/)。
 
-涉及设计取舍时，在 `docs/design/` 按主题说明现行行为，链接到相应实现或测试，并更新[设计索引](docs/README.md)。工作计划、试卷观察、评审草稿和交接材料放在本地的 `private/`，提交前核对 `git diff --cached --name-only`。
+提交前依次运行 `py -3.11 tools/check_public_repo.py`、后端 pytest、前端 Vitest 和前端构建。GitHub Actions 会重复运行这些检查，最后由名为 `ci passed` 的聚合任务报告结果。分支保护应把 `ci passed` 设为必需状态检查，要求至少一名 Code owner 审核、解决审查对话，并禁止直接推送到 `main`。
+
+涉及设计取舍时，在 `docs/design/` 按主题说明现行行为，链接到相应实现或测试，并更新[设计索引](docs/README.md)。工作计划、试卷观察、评审草稿和交接材料放在本地的 `private/`，不提交到仓库。项目不接收真实试卷、未获授权的截图或包含个人信息的样本，提交前核对 `git diff --cached --name-only`。
+
+### AI 辅助审核
+
+后续可以在管理员配置 API 密钥后手动触发 AI 辅助审核。它只读取 Pull Request diff，并把结果标记为辅助意见。没有 API 密钥、服务不可用或模型超时，都不改变 `ci passed` 的结果，也不能替代维护者审核。正式接入前需要单独确定第三方服务的隐私、费用和数据保留规则。
 
 ## 构建 Windows 安装包
 
