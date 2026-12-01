@@ -10,7 +10,16 @@ from typing import Iterable, Sequence
 from urllib.parse import unquote, urlsplit
 
 
-_MARKDOWN_LINK = re.compile(r"(?<!!)\[[^]\n]+\]\(([^)\s]+)")
+_MARKDOWN_LINK = re.compile(r"(?<!!)\[[^]\n]+\]\((<[^>\n]+>|[^)\n]+)\)")
+_GITHUB_REPOSITORY_ROUTES = {
+    "actions",
+    "compare",
+    "discussions",
+    "issues",
+    "pulls",
+    "releases",
+    "security",
+}
 _FORBIDDEN_PARTS = {
     ".agents",
     ".claude",
@@ -48,8 +57,18 @@ def _relative_target(root: Path, document: Path, link: str) -> tuple[str, Path] 
     parsed = urlsplit(link)
     if parsed.scheme or parsed.netloc or not parsed.path:
         return None
-    target = (document.parent / unquote(parsed.path)).resolve()
-    return (parsed.path, target)
+    path = parsed.path.strip()
+    if path.startswith("<") and path.endswith(">"):
+        path = path[1:-1]
+    decoded_path = unquote(path)
+    target = (document.parent / decoded_path).resolve()
+    return (path, target)
+
+
+def _is_github_repository_route(link: str) -> bool:
+    path = urlsplit(link.strip()).path
+    parts = [part for part in path.split("/") if part not in {"", ".", ".."}]
+    return path.startswith("../") and bool(parts) and parts[0] in _GITHUB_REPOSITORY_ROUTES
 
 
 def check_markdown_links(root: Path, files: Iterable[Path]) -> list[str]:
@@ -62,6 +81,8 @@ def check_markdown_links(root: Path, files: Iterable[Path]) -> list[str]:
         text = document.read_text(encoding="utf-8")
         document_name = document.resolve().relative_to(root).as_posix()
         for link in _MARKDOWN_LINK.findall(text):
+            if _is_github_repository_route(link):
+                continue
             target_info = _relative_target(root, document, link)
             if target_info is None:
                 continue
@@ -96,7 +117,7 @@ def check_design_index(root: Path) -> list[str]:
         indexed.add(f"docs/design/{relative}")
 
     errors: list[str] = []
-    for document in sorted(design_dir.glob("*.md")):
+    for document in sorted(design_dir.rglob("*.md")):
         relative = document.relative_to(root).as_posix()
         if relative not in indexed:
             errors.append(f"docs/README.md: design index missing {relative}")
