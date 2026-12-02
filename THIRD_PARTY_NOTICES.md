@@ -18,6 +18,7 @@
 | [LibreOffice](https://www.libreoffice.org/about-us/licenses/) | 作为独立程序随 Windows 版分发。保留原发行目录中的 `libreoffice/license.txt`、`LICENSE.html`、`NOTICE`、版权和其他声明。其本体按 MPL 2.0 分发；其中的库、扩展、词典和字体分别适用发行版列出的条款。构建号见 `libreoffice/program/version.ini`；用该构建号配对[源码归档](https://downloadarchive.documentfoundation.org/libreoffice/old/)。 |
 | [KaTeX](https://github.com/KaTeX/KaTeX) 及其字体 | JavaScript 代码为 MIT。若构建包含 KaTeX 字体，字体文件另按 [SIL Open Font License 1.1](packaging/windows/licenses/OFL-1.1.txt) 分发。字体内嵌声明：Copyright (c) 2009–2010 Design Science, Inc.; Copyright (c) 2014–2018 Khan Academy。保留各内嵌 Reserved Font Name（KaTeX_AMS、KaTeX_Caligraphic、KaTeX_Fraktur、KaTeX_Main、KaTeX_Math、KaTeX_SansSerif、KaTeX_Script、KaTeX_Size1 至 Size4、KaTeX_Typewriter）。 |
 | Python、JavaScript 和原生运行库 | `licenses/python/` 保存 CPython、PyInstaller 引导程序许可（含 bootloader 例外）、可匹配的 Python 发行包及其 wheel 内声明；例如 pdfplumber 的依赖 pypdfium2 带有 PDFium 和第三方组件的多份声明。`licenses/npm/` 保存前端依赖声明。对未附正文的特定版本，另保留 [webencodings 0.5.1 原文](packaging/windows/licenses/webencodings-0.5.1.txt)（[对应源码](https://github.com/SimonSapin/python-webencodings/tree/fa2cb5d75ab41e63ace691bc0825d3432ba7d694)）、[Vue Devtools API 6.6.4 原文](packaging/windows/licenses/@vue+devtools-api-6.6.4.txt)（[对应源码](https://github.com/vuejs/vue-devtools/tree/df6ab6bb7791a7a525a97990de73b3ea5e9a1941)）。 |
+| greenlet 3.5.6 | SQLAlchemy 在 Windows x64 使用的扩展。greenlet 声明 `MIT AND PSF-2.0`。主体保留 Armin Rigo、Christian Tismer 和贡献者的 MIT 声明，来自 Stackless Python 的平台切换代码采用 PSF 许可。安装后的 `licenses/` 目录提供两份原文。[MIT 声明](packaging/windows/licenses/greenlet-3.5.6.txt) · [PSF 声明](packaging/windows/licenses/greenlet-3.5.6-PSF.txt) |
 | [GTK for Windows Runtime](https://github.com/tschoonj/GTK-for-Windows-Runtime-Environment-Installer) | WeasyPrint 可使用随 Windows 包提供的 GLib、Pango、Cairo 等 DLL；各组件许可不同。`licenses/gtk/runtime-notice.txt` 是运行库打包者的说明，不能代替各 DLL 的完整许可、版权声明和需要提供的源码。 |
 
 界面和导出样式中列出的 Microsoft YaHei、Calibri、宋体、Noto 等字体名称是对本机字体的引用。不要因配置中出现这些名称就从操作系统复制字体分发；LibreOffice 自带字体按它的发行说明处理。
@@ -31,6 +32,8 @@
 在 Windows Release 下载页并列提供 Tag 对应的项目源码、安装后的组件清单、SPDX SBOM、构建清单，以及该安装器需要随附的第三方源码和声明 ZIP。MIT、BSD、ISC 和 Apache 等组件按各自条款保留许可、版权及适用的 NOTICE。对与 AGPL 程序一起构成覆盖作品的代码，另提供可供修改的源码和构建脚本。微软运行库按微软的再分发条款处理。
 
 源码与声明附件由 `PAPERMAKER_THIRD_PARTY_SOURCES_URL` 和 `PAPERMAKER_THIRD_PARTY_SOURCES_SHA256` 指定。发布时使用安装后取出的 `licenses/inventory.json`，先比对构建依赖与 Tag 锁文件，再按仓库审核记录逐个计算 ZIP 内所需文件的 SHA-256。组件变化、材料不符或仍有待核事项都会中止二进制发布。使用相同依赖的后续应用版本可复用已核实的附件。[第三方材料审核记录](packaging/windows/offline/source-review.json)
+
+greenlet 3.5.6 的完整 PyPI 源码包 SHA-256 为 `8e67c43bdfc88d5fee6db0d3e40175b362fc95fb85f0412d233b9b203c53a575`。Tag 中的两份声明也按各自的 SHA-256 核验，并随 Windows 安装器分发。[greenlet 官方源码包](https://files.pythonhosted.org/packages/3e/6e/0091f175ccd02b02bc8811bbcbcc6ac2e980be116e3b2f7a736ca322bf84/greenlet-3.5.6.tar.gz)
 
 维护者可在本地运行以下命令复核。第一条按实际 Python、npm、原生组件及构建待核记录输出指纹，供更新依赖时定位变化。确认来源和交付条件后，在审核记录中填写依据、所需材料及其 SHA-256，并关闭已解决的 `open_items`。第二条检查实际要上传的 ZIP。
 

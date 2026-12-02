@@ -52,7 +52,10 @@ def build(deps, output):
         # Child processes must not pick up Python, npm, GTK or Office from the build machine.
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith(
             ("PIP_", "PYTHON", "NPM_", "NODE_", "VIRTUAL_ENV", "CONDA_"))}
+        # Locked wheels target Windows x64, including SQLAlchemy's platform-specific greenlet dependency.
+        # Launchers may clear this variable; pip must resolve the same target locally and on a runner.
         env.update({
+            "PROCESSOR_ARCHITECTURE": "AMD64",
             "PATH": os.pathsep.join(map(str, [deps / "node", venv / "Scripts", deps / "vc-runtime",
                                               deps / "gtk/bin", system / "System32", system])),
             "PIP_CONFIG_FILE": os.devnull, "PIP_NO_INDEX": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1",

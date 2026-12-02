@@ -54,6 +54,15 @@ def check_sources(root: Path, version: str, inventory: Path, archive: Path) -> l
     review = json.loads((root / REVIEW_PATH).read_bytes())
     errors = []
     files = required_materials(review, inputs, errors)
+    # installer.iss installs this directory alongside the build's wheel notices.
+    notice_dir = (root / "packaging/windows/licenses").resolve()
+    for name, expected in review.get("tag_notices", {}).items():
+        notice = notice_dir / name
+        if (name != PureWindowsPath(name).name or notice.resolve().parent != notice_dir
+                or not isinstance(expected, str) or not SHA256.fullmatch(expected)):
+            raise ValueError(f"Invalid tagged notice: {name}")
+        if not notice.is_file() or hashlib.sha256(notice.read_bytes()).hexdigest() != expected:
+            errors.append(f"Missing or changed tagged notice: {name}")
     # Never extract an externally supplied source archive. Hash reviewed members in bounded chunks.
     with ZipFile(archive) as bundle:
         members = {}

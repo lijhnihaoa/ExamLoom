@@ -102,3 +102,18 @@ def test_zip_refuses_extra_file_and_even_a_reviewed_local_instruction(tmp_path):
     result = invoke(tmp_path, archive, installed)
     assert result.returncode != 0
     assert "legal/notes.txt" in result.stderr and "private/CLAUDE.md" in result.stderr
+
+
+def test_checks_licenses_shipped_from_the_tag_as_well_as_the_source_attachment(tmp_path):
+    archive, installed, review, policy = candidate(tmp_path)
+    notice = tmp_path / "packaging/windows/licenses/component-LICENSE.txt"
+    notice.parent.mkdir()
+    notice.write_bytes(b"upstream copyright and grant\n")
+    policy["tag_notices"] = {notice.name: hashlib.sha256(notice.read_bytes()).hexdigest()}
+    review.write_text(json.dumps(policy), encoding="utf-8")
+    assert invoke(tmp_path, archive, installed).returncode == 0
+    notice.write_bytes(b"incomplete grant\n")
+    changed = invoke(tmp_path, archive, installed)
+    assert changed.returncode != 0 and notice.name in changed.stderr
+    notice.unlink()
+    assert invoke(tmp_path, archive, installed).returncode != 0

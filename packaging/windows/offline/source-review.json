@@ -47,8 +47,8 @@
       "open_items": []
     },
     "pypi": {
-      "inventory_sha256": "47b9c469edc16b1d78a4056bfcdbc9afa8a7ae33939265c391f9abe21f274d5d",
-      "basis": "按冻结库存和锁中的 wheel SHA-256 对照 PyPI 同版本 sdist。单独核对 PyMuPDF 和 pypdfium2 的引擎。wheel 内的版权与许可随安装器分发。",
+      "inventory_sha256": "b674c9549a47be79df2a239fca86de30c8f44e407dc954c44aacbcc412cfe582",
+      "basis": "按冻结库存和锁中的 wheel SHA-256 对照 PyPI 同版本 sdist。greenlet 的源码分发包和两份许可另在本记录列出。单独核对 PyMuPDF 和 pypdfium2 的引擎。wheel 内的版权与许可随安装器分发。",
       "materials": {
         "evidence/notices/webencodings-0.5.1.txt": "f23bae6ada76095610a77137fb92aec7342723900211c5826d54b4c57907ca56",
         "evidence/pypi-wheel-to-source.json": "19859e8727b347cca3638e4399792564e9aad002c9ceccab9cb82aeaab7b0a06",
@@ -117,7 +117,21 @@
         "pypi/wheel-0.45.1.tar.gz": "661e1abd9198507b1409a20c02106d9670b2576e916d58f520316666abca6729",
         "pypi/zopfli-0.4.3.tar.gz": "d3a50f91a13cea9bafe025de8fd87a005eb26de02a4f0c193127ddbf23ac8ebe"
       },
-      "open_items": []
+      "open_items": [],
+      "upstream_sources": {
+        "greenlet": {
+          "version": "3.5.6",
+          "license": "MIT AND PSF-2.0",
+          "wheel": {
+            "url": "https://files.pythonhosted.org/packages/ce/6c/019d2ef898f4b9ac845167f1c6f73229e9a4e2439362a5e2ce50205a19b0/greenlet-3.5.6-cp311-cp311-win_amd64.whl",
+            "sha256": "a6b4ff33f7e011bbaa148238d131c4fd4f8afbab3c104ddfbdb2b12b74ff7016"
+          },
+          "sdist": {
+            "url": "https://files.pythonhosted.org/packages/3e/6e/0091f175ccd02b02bc8811bbcbcc6ac2e980be116e3b2f7a736ca322bf84/greenlet-3.5.6.tar.gz",
+            "sha256": "8e67c43bdfc88d5fee6db0d3e40175b362fc95fb85f0412d233b9b203c53a575"
+          }
+        }
+      }
     },
     "npm": {
       "inventory_sha256": "35f4e5dca6347a096df292dc9659c53301f5a72c40a33b808975fce71a2c6163",
@@ -651,5 +665,9 @@
       "dll_sha256": "e66bd5aefc2829f12ef41227f83a6ec6d60673ec77ef64153a05e7ffbae9072e",
       "download_url": "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/7891/pdfium-win-x64.tgz"
     }
+  },
+  "tag_notices": {
+    "greenlet-3.5.6.txt": "769831d6e5dfaf2c20802faccff1fafb4c2025dd8f6253dfa47fcad59d4d0979",
+    "greenlet-3.5.6-PSF.txt": "e5ff3c23c110e494cd7d736c10fd96d462457bafeca310840db6527298c7d46b"
   }
 }

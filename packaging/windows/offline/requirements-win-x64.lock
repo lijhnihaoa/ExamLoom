@@ -17,6 +17,7 @@ cryptography==49.0.0 --hash=sha256:e5dfc1e64de5677cec922ffa8da89c546d0415bf6efdf
 cssselect2==0.9.0 --hash=sha256:6a99e5f91f9a016a304dd929b0966ca464bcfda15177b6fb4a118fc0fb5d9563  # cssselect2-0.9.0-py3-none-any.whl
 fastapi==0.138.1 --hash=sha256:b994cae7ba8b82c976a728b544244de31333fa5f7d261f9a1dffe526444cae23  # fastapi-0.138.1-py3-none-any.whl
 fonttools==4.63.0 --hash=sha256:063e08bd17bd5a90127a14123de0d6a952dbc847695fd98b63c043d58057f90c  # fonttools-4.63.0-cp311-cp311-win_amd64.whl
+greenlet==3.5.6 --hash=sha256:a6b4ff33f7e011bbaa148238d131c4fd4f8afbab3c104ddfbdb2b12b74ff7016  # greenlet-3.5.6-cp311-cp311-win_amd64.whl
 h11==0.16.0 --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86  # h11-0.16.0-py3-none-any.whl
 httptools==0.8.0 --hash=sha256:a1b4c8e7a489a0d750d91894e9a8cdc295838f1924c0ca903ae993456fddec07  # httptools-0.8.0-cp311-cp311-win_amd64.whl
 idna==3.11 --hash=sha256:771a87f49d9defaf64091e6e6fe9c18d4833f140bd19464795bc32d966ca37ea  # idna-3.11-py3-none-any.whl
