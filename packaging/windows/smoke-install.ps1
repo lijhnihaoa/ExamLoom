@@ -129,8 +129,13 @@ function Remove-SmokeDirectory {
             ($ownedDir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "临时目录身份已改变：$runDir" }
         try {
             Remove-Item -LiteralPath $ownedDir.FullName -Recurse -Force
-        } catch [IO.IOException] {
-            if ($timer.Elapsed.TotalSeconds -ge 180) { throw }
+        } catch [IO.IOException], [UnauthorizedAccessException] {
+            # Inno 的临时卸载程序和系统扫描服务有时尚未释放句柄。
+            # 安装目录及注册信息已单独验证，仍占用的临时日志由系统清理。
+            if ($timer.Elapsed.TotalSeconds -ge 60) {
+                Write-Warning "Windows 仍占用测试临时目录：$runDir"
+                return
+            }
             Start-Sleep -Seconds 2
         }
     }
