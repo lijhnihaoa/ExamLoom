@@ -26,6 +26,11 @@ _FORBIDDEN_PARTS = {
     ".codex",
     ".superpowers",
     "private",
+    ".planning",
+    ".run",
+    "test_paper",
+    "test_paper_run",
+    "pictureerror",
 }
 _FORBIDDEN_NAMES = {
     ".claude.json",
@@ -48,7 +53,14 @@ def check_paths(paths: Iterable[str]) -> list[str]:
     for raw in paths:
         path = _normalise(raw)
         parts = path.lower().split("/")
-        if any(part in _FORBIDDEN_PARTS for part in parts) or parts[-1] in _FORBIDDEN_NAMES:
+        local_env = any((p == ".env" or p.startswith(".env.")) and p != ".env.example" for p in parts)
+        private_snapshot = parts[:3] == ["backend", "tests", "snapshots"]
+        internal_doc = parts[0] == "docs" and not (
+            parts == ["docs", "readme.md"] or
+            (len(parts) == 3 and parts[1] == "design" and parts[2].endswith(".md"))
+        )
+        if (set(parts) & _FORBIDDEN_PARTS or parts[-1] in _FORBIDDEN_NAMES
+                or local_env or private_snapshot or internal_doc):
             errors.append(raw)
     return errors
 

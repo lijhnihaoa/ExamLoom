@@ -25,4 +25,5 @@
 
 - [贡献指南](CONTRIBUTING.md)：从源码启动、运行测试、报告问题或提交修改。
 - [设计文档](docs/README.md) · [构建 Windows 安装包](CONTRIBUTING.md#构建-windows-安装包) · [版本发布记录](../../releases)。
+- [安全漏洞报告](SECURITY.md) · [贡献者行为准则](CODE_OF_CONDUCT.md) · [变更记录](CHANGELOG.md)。
 - 本项目自有代码采用 [GNU AGPL v3](LICENSE)（`AGPL-3.0-only`）；随附的第三方代码、字体与运行库见[第三方声明](THIRD_PARTY_NOTICES.md)。

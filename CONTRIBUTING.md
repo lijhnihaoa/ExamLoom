@@ -68,13 +68,13 @@ npm run dev -- --port 5173 --strictPort
 
 一次 PR 集中解决一个问题。请使用仓库的 PR 模板，用简体中文写清楚修改前后的行为、问题触发条件和实际运行过的检查。修复解析问题时，尽量增加能复现问题的自编小样本或测试；改动界面时，写出可复现路径并附上使用自制样本的前后截图。修改数据库结构时，请一并提交 [Alembic 迁移](backend/migrations/versions/)。
 
-提交前依次运行 `py -3.11 tools/check_public_repo.py`、后端 pytest、前端 Vitest 和前端构建。GitHub Actions 会重复运行这些检查，最后由名为 `ci passed` 的聚合任务报告结果。分支保护应把 `ci passed` 设为必需状态检查，要求至少一名 Code owner 审核、解决审查对话，并禁止直接推送到 `main`。
+提交前运行 `py -3.11 tools/check_public_repo.py`、`py -3.11 -m pytest -q tools/tests`、后端 pytest、前端 Vitest 和生产构建。GitHub Actions 会汇总为 `ci passed`。默认分支保护要求通过检查和解决评审对话。单人维护时，维护者审核外部 PR，自己的 PR 也要通过 CI。
 
 涉及设计取舍时，在 `docs/design/` 按主题说明现行行为，链接到相应实现或测试，并更新[设计索引](docs/README.md)。工作计划、试卷观察、评审草稿和交接材料放在本地的 `private/`，不提交到仓库。项目不接收真实试卷、未获授权的截图或包含个人信息的样本，提交前核对 `git diff --cached --name-only`。
 
 ### AI 辅助审核
 
-后续可以在管理员配置 API 密钥后手动触发 AI 辅助审核。它只读取 Pull Request diff，并把结果标记为辅助意见。没有 API 密钥、服务不可用或模型超时，都不改变 `ci passed` 的结果，也不能替代维护者审核。正式接入前需要单独确定第三方服务的隐私、费用和数据保留规则。
+AI 辅助审核默认关闭。有 Copilot 评审权益的维护者可在适合交给该服务的公开 PR 中通过 **Reviewers → Copilot** 请求一次评审，无需配置 API 密钥。是否请求评审都不改变 `ci passed` 的结果，由维护者决定是否采纳意见。[贡献与自动审核](docs/design/contribution-and-review.md)
 
 ## 构建 Windows 安装包
 
@@ -91,3 +91,16 @@ py -3.11 packaging/windows/offline/prepare-native.py --deps $deps --gtk 'D:\upst
 ```
 
 在 `packaging/windows/Output/` 取得安装程序。公开发行时，在同一下载页提供安装包、SHA-256 校验值和所需的对应源码材料。[第三方声明](THIRD_PARTY_NOTICES.md)
+
+## 发布 Windows 安装器
+
+首次发布时，在 Actions Variables 中填写构建依赖包及第三方源码材料的 HTTPS 地址和 SHA-256。准备好同一套依赖后，日常发布只需要合并改动、同步版本和推送 Tag。Windows 构建机由 GitHub 提供。[四项变量和首次配置](docs/design/release-and-distribution.md#初次配置和依赖更新)
+
+例如发布 1.2.1，先运行 `packaging/windows/bump-version.ps1 1.2.1`，更新变更记录，经 PR 合并后在目标提交上运行：
+
+```powershell
+git tag -a v1.2.1 -m "发布 1.2.1"
+git push origin refs/tags/v1.2.1
+```
+
+工作流会从该 Tag 的提交构建安装器，在 Windows 上安装、启动和卸载，再核对各项附件、生成中文说明并发布。可向 `release-candidate/` 开头的分支推送候选提交，先在 GitHub 上验收。复用依赖、更换第三方材料、启用代码签名和重跑失败作业的方法见[发布设计](docs/design/release-and-distribution.md)。

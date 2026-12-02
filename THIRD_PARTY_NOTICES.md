@@ -26,7 +26,20 @@
 
 ## 发布二进制时如何提供源码
 
-Windows x64 安装包还使用 Microsoft Visual C++ x64 运行库 14.50.35719，DLL 随应用和 LibreOffice 放在各自的程序目录。各 DLL 的 SHA-256 位于安装后的 `licenses/inventory.json`。微软组件按其单独的再分发条款使用。[Microsoft Visual C++ 运行库分发说明](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files)
+在 Windows Release 下载页并列提供 Tag 对应的项目源码、安装后的组件清单、SPDX SBOM、构建清单，以及该安装器需要随附的第三方源码和声明 ZIP。MIT、BSD、ISC 和 Apache 等组件按各自条款保留许可、版权及适用的 NOTICE。对与 AGPL 程序一起构成覆盖作品的代码，另提供可供修改的源码和构建脚本。微软运行库按微软的再分发条款处理。
+
+源码与声明附件由 `PAPERMAKER_THIRD_PARTY_SOURCES_URL` 和 `PAPERMAKER_THIRD_PARTY_SOURCES_SHA256` 指定。发布时使用安装后取出的 `licenses/inventory.json`，先比对构建依赖与 Tag 锁文件，再按仓库审核记录逐个计算 ZIP 内所需文件的 SHA-256。组件变化、材料不符或仍有待核事项都会中止二进制发布。使用相同依赖的后续应用版本可复用已核实的附件。[第三方材料审核记录](packaging/windows/offline/source-review.json)
+
+维护者可在本地运行以下命令复核。第一条按实际 Python、npm、原生组件及构建待核记录输出指纹，供更新依赖时定位变化。确认来源和交付条件后，在审核记录中填写依据、所需材料及其 SHA-256，并关闭已解决的 `open_items`。第二条检查实际要上传的 ZIP。
+
+```console
+python tools/check_release_sources.py --root . --version 1.2.0 --inventory inventory.json --print-inputs
+python tools/check_release_sources.py --root . --version 1.2.0 --inventory inventory.json --archive third-party-sources.zip
+```
+
+1.2.0 的源码材料包括匹配构建 ID 的 LibreOffice 四份官方源码包、Windows 构建配置及同一提交列出的 149 个外部归档。OpenSymbol 可编辑字体在核心源码的 `extras/source/truetype/symbol/` 中。pypdfium2 5.10.1 所带的 PDFium 151.0.7891.0 与上游 Windows x64 发行文件逐字节一致，其原始许可与 GN 构建参数在 `evidence/pdfium-notices.zip` 中。[LibreOffice 构建输入](https://github.com/LibreOffice/core/blob/0229ac93fcf0d7cbc6376066c6f35021cef002dc/download.lst) · [PDFium Windows 发行材料](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F7891)
+
+Windows x64 安装包还使用 Microsoft Visual C++ x64 运行库 14.50.35719，DLL 随应用和 LibreOffice 放在各自的程序目录。12 个 DLL 的 SHA-256 与原始 VC++ CAB 对应，指纹见安装后的 `licenses/inventory.json`。材料附件中保留该版本微软原版运行库所指的许可及再分发清单。[微软运行库条款](https://aka.ms/VCRedistLicense) · [Visual Studio 2026 再分发清单](https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution)
 
 本版使用 CPython 3.11.18，安装后可在 `licenses/python/CPython-LICENSE.txt` 查看许可。构建工具的版本、许可与源码入口见 [CPython 发行来源](https://github.com/astral-sh/python-build-standalone/releases/tag/20261124) 和 [Node.js、npm、Lightning CSS 与 Inno Setup 声明](packaging/windows/offline/node-inno.md)。
 

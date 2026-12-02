@@ -11,6 +11,11 @@ def test_check_paths_rejects_internal_and_local_ai_files():
         ".superpowers/session.md",
         "AGENTS.md",
         "CLAUDE.local.md",
+        ".planning/release.md",
+        "docs/notes.md",
+        "test_paper/original.docx",
+        "backend/tests/snapshots/private.md",
+        "backend/.env.local",
         "docs/README.md",
     ]
 

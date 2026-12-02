@@ -1,0 +1,266 @@
+name: release
+
+on:
+  push:
+    branches: ['release-candidate/**']
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 已存在的版本 Tag，例如 v1.2.0
+        required: true
+        type: string
+      kit_url:
+        description: 临时使用的构建依赖 HTTPS 地址
+        type: string
+      kit_sha256:
+        description: 临时使用的构建依赖 SHA-256
+        type: string
+      third_party_sources_url:
+        description: 临时使用的第三方源码 HTTPS 地址
+        type: string
+      third_party_sources_sha256:
+        description: 临时使用的第三方源码 SHA-256
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: papermaker-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  resolve:
+    if: github.event_name != 'push' || !github.event.deleted
+    name: 确认版本 Tag 和提交
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      commit: ${{ steps.version.outputs.commit }}
+      version: ${{ steps.version.outputs.version }}
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      CANDIDATE: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
+    steps:
+      - name: 检查 Tag 名称
+        if: env.CANDIDATE != 'true'
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.CANDIDATE == 'true' && github.sha || format('refs/tags/{0}', env.TAG) }}
+          persist-credentials: false
+      - name: 记录 Tag 的提交并检查项目版本
+        id: version
+        env:
+          SIGNING: ${{ vars.PAPERMAKER_WINDOWS_SIGNING }}
+          PUSH_COMMIT: ${{ github.event_name == 'push' && github.sha || '' }}
+        run: |
+          commit=$(git rev-parse 'HEAD^{commit}')
+          if [[ "$CANDIDATE" == true ]]; then
+            TAG=v$(python3 -c "import pathlib, tomllib; print(tomllib.loads(pathlib.Path('backend/pyproject.toml').read_text())['project']['version'])")
+          fi
+          if [[ -n "$PUSH_COMMIT" && "$commit" != "$PUSH_COMMIT" && "$(git rev-parse "refs/tags/$TAG")" != "$PUSH_COMMIT" ]]; then
+            echo '推送事件与当前 Tag 指向不同提交。' >&2; exit 1
+          fi
+          case "$SIGNING" in ''|false|true) ;; *) echo 'PAPERMAKER_WINDOWS_SIGNING 只能为 true 或 false。' >&2; exit 1;; esac
+          python3 tools/check_release_version.py "$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: resolve
+    uses: ./.github/workflows/test.yml
+    with:
+      checkout_sha: ${{ needs.resolve.outputs.commit }}
+
+  build:
+    name: 从 Tag 构建 Windows 安装器
+    needs: [resolve, checks]
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - name: 校验依赖包并仅解压 deps
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INPUT_URL: ${{ inputs.kit_url || vars.PAPERMAKER_BUILD_KIT_URL }}
+          INPUT_SHA256: ${{ inputs.kit_sha256 || vars.PAPERMAKER_BUILD_KIT_SHA256 }}
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'kit.zip'
+          ./packaging/windows/get-release-input.ps1 -OutputPath $archive
+          python tools/unpack_release_kit.py $archive "$env:RUNNER_TEMP/kit"
+      - name: 使用已检出的构建脚本打包
+        run: ./packaging/windows/build.ps1 -DepsDir "$env:RUNNER_TEMP/kit/deps" -OutputDir "$env:RUNNER_TEMP/unsigned"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: unsigned-installer
+          path: ${{ runner.temp }}/unsigned/PaperSplitter-Setup-${{ needs.resolve.outputs.tag }}.exe
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    name: 签署 Windows 安装器
+    if: vars.PAPERMAKER_WINDOWS_SIGNING == 'true'
+    needs: [resolve, build]
+    runs-on: windows-latest
+    environment: windows-signing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: unsigned-installer
+          path: ${{ runner.temp }}/sign
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_CERTIFICATE_PROFILE }}
+          files: ${{ runner.temp }}\sign\PaperSplitter-Setup-${{ needs.resolve.outputs.tag }}.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: 检查 Authenticode 签名与时间戳
+        shell: pwsh
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          $sig = Get-AuthenticodeSignature -LiteralPath "$env:RUNNER_TEMP/sign/PaperSplitter-Setup-$env:TAG.exe"
+          if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw "安装器签名或时间戳无效：$($sig.Status)" }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: signed-installer
+          path: ${{ runner.temp }}/sign/*.exe
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  package:
+    name: 安装验收并核对对应源码
+    needs: [resolve, build, sign]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && vars.PAPERMAKER_WINDOWS_SIGNING != 'true'))
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TAG: ${{ needs.resolve.outputs.tag }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+      COMMIT: ${{ needs.resolve.outputs.commit }}
+      ASSETS: ${{ github.workspace }}/release-assets
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ${{ needs.sign.result == 'success' && 'signed-installer' || 'unsigned-installer' }}
+          path: ${{ env.ASSETS }}
+      - name: 静默安装、确认启动版本、导出实际库存并卸载
+        run: |
+          ./packaging/windows/smoke-install.ps1 -InstallerPath "$env:ASSETS/PaperSplitter-Setup-$env:TAG.exe" -ExpectedVersion $env:VERSION -InventoryPath "$env:ASSETS/PaperMaker-$env:VERSION-inventory.json"
+      - name: 下载并核对第三方材料
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INPUT_URL: ${{ inputs.third_party_sources_url || vars.PAPERMAKER_THIRD_PARTY_SOURCES_URL }}
+          INPUT_SHA256: ${{ inputs.third_party_sources_sha256 || vars.PAPERMAKER_THIRD_PARTY_SOURCES_SHA256 }}
+        run: |
+          $archive = "$env:ASSETS/PaperMaker-$env:VERSION-third-party-sources.zip"
+          ./packaging/windows/get-release-input.ps1 -OutputPath $archive
+          python tools/check_release_sources.py --root . --version $env:VERSION --inventory "$env:ASSETS/PaperMaker-$env:VERSION-inventory.json" --archive $archive
+      - name: 导出源码、组件与附件摘要
+        env:
+          KIT_SHA: ${{ inputs.kit_sha256 || vars.PAPERMAKER_BUILD_KIT_SHA256 }}
+          SOURCES_SHA: ${{ inputs.third_party_sources_sha256 || vars.PAPERMAKER_THIRD_PARTY_SOURCES_SHA256 }}
+          SIGNED: ${{ needs.sign.result == 'success' && 'signed' || 'unsigned' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git archive --format=zip "--output=$env:ASSETS/PaperMaker-$env:VERSION-source.zip" $env:COMMIT
+          python tools/create_release_sbom.py --root . --version $env:VERSION --inventory "$env:ASSETS/PaperMaker-$env:VERSION-inventory.json" --output "$env:ASSETS/PaperMaker-$env:VERSION-sbom.spdx.json"
+          python tools/release_assets.py prepare $env:ASSETS $env:TAG $env:COMMIT --kit-sha $env:KIT_SHA.ToLowerInvariant() --sources-sha $env:SOURCES_SHA.ToLowerInvariant() --signed $env:SIGNED --run-url $env:RUN_URL
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-metadata
+          path: |
+            ${{ env.ASSETS }}/*
+            !${{ env.ASSETS }}/*.exe
+            !${{ env.ASSETS }}/*-third-party-sources.zip
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    name: 验证附件并发布 Release
+    needs: [resolve, sign, package]
+    if: >-
+      !cancelled() && needs.package.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ needs.resolve.outputs.tag }}
+      COMMIT: ${{ needs.resolve.outputs.commit }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-metadata
+          path: release-assets
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ${{ needs.sign.result == 'success' && 'signed-installer' || 'unsigned-installer' }}
+          path: release-assets
+      - name: 取回已验收的第三方附件
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INPUT_URL: ${{ inputs.third_party_sources_url || vars.PAPERMAKER_THIRD_PARTY_SOURCES_URL }}
+          INPUT_SHA256: ${{ inputs.third_party_sources_sha256 || vars.PAPERMAKER_THIRD_PARTY_SOURCES_SHA256 }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: ./packaging/windows/get-release-input.ps1 -OutputPath "./release-assets/PaperMaker-$env:VERSION-third-party-sources.zip"
+      - name: 复核每份附件
+        run: python3 tools/release_assets.py verify release-assets "$TAG" "$COMMIT"
+      - name: 签发构建来源证明
+        if: github.event.repository.private == false || vars.PAPERMAKER_ATTEST_PRIVATE == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            release-assets/*.exe
+            release-assets/*-build-manifest.json
+      - name: 发布经核对的附件和中文版本说明
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/publish_release.py release-assets "$TAG" "$COMMIT"

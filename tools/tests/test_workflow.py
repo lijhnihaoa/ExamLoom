@@ -12,7 +12,7 @@ def test_pull_request_workflow_has_policy_checks_and_required_aggregate_gate():
     assert "python tools/check_public_repo.py" in workflow
     assert "passed:" in workflow
     assert "name: ci passed" in workflow
-    assert "needs: [backend, frontend, policy]" in workflow
+    assert "needs: [backend, frontend, policy, dependency-review]" in workflow
 
 
 def test_workflow_uses_read_only_permissions_and_pr_concurrency():

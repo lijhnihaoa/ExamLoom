@@ -15,5 +15,7 @@
 | 同一道题用两次，题号、答案和来源标签如何对应？ | [组卷与导出](design/composition-and-export.md) |
 | 修改拆题规则后，如何区分解析变化与输入文件变化？ | [解析快照的比较规则](design/parser-snapshots.md) |
 | 外部贡献者怎样提交修改？PR 会自动检查什么？ | [贡献与自动审核](design/contribution-and-review.md) |
+| 给版本 Tag 后，Windows 安装器怎样自动构建并发布？ | [版本发布与 Windows 安装包](design/release-and-distribution.md) |
+| 一个标准开源项目怎样处理安全、社区、依赖和发布追溯？ | [开源项目维护基线](design/open-source-maintenance.md) |
 
 首次使用请看[项目首页](../README.md)。开发环境和测试命令见[贡献指南](../CONTRIBUTING.md)。

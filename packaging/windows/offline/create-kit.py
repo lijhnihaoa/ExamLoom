@@ -29,7 +29,7 @@ def files(entry):
         raise FileNotFoundError(entry)
 
 
-def pack(repo, deps, output):
+def pack(repo, deps, output, deps_only=False):
     if output.exists():
         raise FileExistsError(output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -38,16 +38,19 @@ def pack(repo, deps, output):
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         public = Path(tmp) / "tracked.zip"
         bundle = Path(tmp) / "kit.zip"
-        subprocess.run(["git", "-C", repo, "archive", "--format=zip", "-o", public, commit], check=True)
-        with zipfile.ZipFile(public) as src, zipfile.ZipFile(
-                bundle, "x", zipfile.ZIP_DEFLATED, compresslevel=3) as out:
-            for info in src.infolist():
-                parts = {s.casefold() for s in Path(info.filename).parts}
-                if parts & (LOCAL_ONLY | {"private", "test_paper", ".env", "node_modules", ".venv"}):
-                    raise ValueError(f"Local file in source revision: {info.filename}")
-                if not info.is_dir():
-                    out.writestr("source/" + info.filename, src.read(info))
-            out.writestr("build.cmd", src.read("packaging/windows/offline/build.cmd"))
+        with zipfile.ZipFile(bundle, "x", zipfile.ZIP_DEFLATED, compresslevel=3) as out:
+            if not deps_only:
+                subprocess.run(["git", "-C", repo, "archive", "--format=zip", "-o", public, commit], check=True)
+                with zipfile.ZipFile(public) as src:
+                    for info in src.infolist():
+                        parts = {s.casefold() for s in Path(info.filename).parts}
+                        if parts & (LOCAL_ONLY | {"private", ".planning", "test_paper", ".env", "node_modules", ".venv"}):
+                            raise ValueError(f"Local file in source revision: {info.filename}")
+                        if not info.is_dir():
+                            out.writestr("source/" + info.filename, src.read(info))
+                    out.writestr("build.cmd", src.read("packaging/windows/offline/build.cmd"))
+            else:
+                del manifest["source_commit"]
             for rel in TOOLS:
                 for file in files(deps / rel):
                     name = file.relative_to(deps).as_posix()
@@ -69,5 +72,6 @@ if __name__ == "__main__":
     parser.add_argument("--repo", type=Path, default=ROOT, help="public source checkout, exports HEAD only")
     parser.add_argument("--deps", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--deps-only", action="store_true", help="build input for Actions; excludes project files")
     args = parser.parse_args()
-    pack(args.repo.resolve(), args.deps.resolve(), args.output.resolve())
+    pack(args.repo.resolve(), args.deps.resolve(), args.output.resolve(), args.deps_only)

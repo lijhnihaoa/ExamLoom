@@ -1,0 +1,17 @@
+name: dependency-review
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-review:
+    name: 依赖审查
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检查依赖变更
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high

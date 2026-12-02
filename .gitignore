@@ -7,6 +7,7 @@ CLAUDE.local.md
 
 # 本地研究、工作计划、验收记录和发布交接统一放在这里。
 /private/
+.planning/
 
 # docs 只收录公开设计的索引和正文。
 /docs/*

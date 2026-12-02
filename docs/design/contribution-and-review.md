@@ -12,17 +12,20 @@ PaperMaker 的 Pull Request 先经过自动检查，再由维护者审核。自�
 
 每个 Pull Request 会运行以下任务。
 
-- `policy` 检查跟踪文件中没有内部资料和本地 AI 配置，检查公开 Markdown 的相对链接，并检查 `docs/README.md` 是否收录全部设计文档。
+- `policy` 检查跟踪文件中没有内部资料和本地 AI 配置，检查公开 Markdown 的相对链接，并检查 `docs/README.md` 是否收录全部设计文档，并运行发布工具测试。
 - `backend` 在 Python 3.11 环境安装开发依赖并运行后端 pytest。
 - `frontend` 在 Node.js 22 环境使用锁定依赖运行 Vitest 和生产构建。
+- 在公开仓库或已启用 Code Security 的私库，`dependency-review` 检查 PR 引入的高危及以上依赖漏洞。启用配置见[维护基线](open-source-maintenance.md)。
 - `ci passed` 汇总以上结果，是分支保护应要求的唯一必需状态检查。
 
 相同 Pull Request 的旧运行会在新提交到达后取消。工作流权限只读仓库内容。所有检查都可以在本地执行，策略检查使用 `py -3.11 tools/check_public_repo.py`，其他命令见[贡献指南](../../CONTRIBUTING.md)。
 
 ## 维护者审核
 
-自动检查通过后，维护者仍需确认改动是否解决了描述的问题，是否保留了现有调用方依赖的行为，是否补充了有价值的回归测试，以及是否需要更新设计文档。`.github/CODEOWNERS` 记录目录所有者，仓库分支保护应要求至少一名 Code owner 审核，并禁止直接推送到 `main`。
+自动检查通过后，维护者确认改动是否解决了描述的问题、现有调用方依赖的行为是否保留，以及回归测试和设计文档是否需要更新。单人维护期间，外部贡献由维护者评审并合并。维护者自己的修改也走 Pull Request，经过 `ci passed` 并解决评审对话后合并。`.github/CODEOWNERS` 标明负责评审的人。GitHub 禁止作者批准自己的 Pull Request，所以单人模式需要把必需批准数设为 0。增加第二名有写权限的维护者并为相关路径配置两名所有者后，可以要求一名 Code owner 批准。[维护规则与启用步骤](open-source-maintenance.md)
 
 ## AI 辅助审核
 
-项目可以在管理员配置服务密钥后增加手动触发的 AI 辅助审核。该审核只读取 Pull Request diff，发表评论时明确标记为辅助意见。没有密钥、服务不可用或模型超时都不改变 `ci passed` 的结果，也不能替代维护者审核。正式接入前需要单独确定第三方服务的隐私、费用和数据保留规则。
+AI 辅助审核默认关闭。维护者可以在 Pull Request 右侧选择 **Reviewers → Copilot → Request**，按需请求一次评审。Copilot 会读取改动及相关仓库上下文。私有 PR 或含未公开资料的改动，先确认已获准将相关内容交给 GitHub Copilot 处理。授权不明时使用人工评审。[GitHub 的评审操作说明](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-code-review)
+
+此功能由 GitHub 提供，无需设置 API 密钥。请求者需要可在 GitHub.com 使用 PR 评审的 Copilot 权益，组织策略也需允许该功能。Copilot Free 的编辑器选区评审不包含 GitHub.com PR 评审。使用时可能消耗 Copilot 额度及 GitHub Actions 分钟。维护者在仓库规则及个人偏好中保持手动请求，并将 Copilot approvals 保持关闭。组织规则也能触发自动评审，迁入组织时需核对该设置。维护者逐条核实意见并决定是否采纳。缺少权益、评审失败或跳过评审都不改变 `ci passed` 的结果。[Copilot 计划](https://docs.github.com/en/copilot/get-started/plans) · [评审的计费和运行环境](https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/code-review)
