@@ -32,7 +32,8 @@ def digest(path):
 
 
 def key(path):
-    return os.path.normcase(os.path.abspath(path))
+    # PyInstaller may expand Windows 8.3 paths that still appear in wheel RECORD locations.
+    return os.path.normcase(os.path.realpath(path))
 
 
 def python_notices(analysis, out, review):
