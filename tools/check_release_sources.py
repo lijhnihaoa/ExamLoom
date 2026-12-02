@@ -10,8 +10,10 @@ from pathlib import Path, PureWindowsPath
 from zipfile import BadZipFile, ZipFile
 
 if __package__:
+    from .check_public_repo import check_paths
     from .release_inventory import REVIEW_PATH, SHA256, read_inventory
 else:
+    from check_public_repo import check_paths
     from release_inventory import REVIEW_PATH, SHA256, read_inventory
 
 
@@ -56,17 +58,24 @@ def check_sources(root: Path, version: str, inventory: Path, archive: Path) -> l
     with ZipFile(archive) as bundle:
         members = {}
         seen = set()
+        allowed_dirs = {parent.as_posix() for name in files for parent in Path(name).parents}
         for item in bundle.infolist():
             name = item.filename
             parts = name.rstrip("/").split("/")
-            if PureWindowsPath(name).drive or "\\\\" in name or "\\" in name or any(p in {"", ".", ".."} for p in parts):
+            if PureWindowsPath(name).drive or "\\" in name or any(p in {"", ".", ".."} for p in parts):
                 raise ValueError(f"Unsafe ZIP member: {name}")
             folded = name.rstrip("/").casefold()
             if folded in seen:
                 raise ValueError(f"Duplicate ZIP member: {name}")
             seen.add(folded)
-            if not item.is_dir():
+            if ".git" in (part.lower() for part in parts) or check_paths(["third-party/" + "/".join(parts)]):
+                errors.append(f"Local or private file in public archive: {name}")
+            if item.is_dir():
+                if name.rstrip("/") not in allowed_dirs:
+                    errors.append(f"Unreviewed archive directory: {name}")
+            else:
                 members[name] = item
+        errors.extend(f"Unreviewed archive member: {name}" for name in sorted(members.keys() - files.keys()))
         for name, expected in sorted(files.items()):
             if name not in members or members[name].file_size == 0:
                 errors.append(f"Missing or empty material: {name}")

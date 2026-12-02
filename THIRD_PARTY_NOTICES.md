@@ -24,6 +24,8 @@
 
 本次核对的 GTK 运行库来自[打包者 2022-01-04 发行版](https://github.com/tschoonj/GTK-for-Windows-Runtime-Environment-Installer/releases/tag/2022-01-04)，GTK 核心为 3.24.31，附其[原版 COPYING](packaging/windows/licenses/GTK-3.24.31-COPYING.txt)。这份文本只针对 GTK 核心。Windows 安装器另附构建所用 CPython 的 `LICENSE.txt`，位于 `licenses/python/CPython-LICENSE.txt`。
 
+本产品的字体渲染使用了 [FreeType 项目](https://freetype.org/)的成果。安装器选用的 30 个 GTK 运行库 DLL 均与该发行版中的文件逐字节一致。第三方附件的 `gtk/DLL-SOURCES.md` 按 22 个组件说明各自的源码、配方、补丁和许可。其中 18 个组件有签名的 MSYS2 原包可独立比对，另外 4 个组件的证据分别记录了 DLL 版本、构建路径、历史配方或对应源码目录的 Git tree。
+
 ## 发布二进制时如何提供源码
 
 在 Windows Release 下载页并列提供 Tag 对应的项目源码、安装后的组件清单、SPDX SBOM、构建清单，以及该安装器需要随附的第三方源码和声明 ZIP。MIT、BSD、ISC 和 Apache 等组件按各自条款保留许可、版权及适用的 NOTICE。对与 AGPL 程序一起构成覆盖作品的代码，另提供可供修改的源码和构建脚本。微软运行库按微软的再分发条款处理。

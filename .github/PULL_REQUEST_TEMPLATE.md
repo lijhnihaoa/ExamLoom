@@ -13,6 +13,7 @@
 <!-- 写出实际运行过的命令和结果。不要只写“已测试”。 -->
 
 - [ ] `py -3.11 tools/check_public_repo.py`
+- [ ] `py -3.11 -m pytest -q tools/tests`（仓库策略和发布工具）
 - [ ] `py -3.11 -m pytest -q`（在 `backend/` 目录）
 - [ ] `npm test -- --run`（在 `frontend/` 目录）
 - [ ] `npm run build`（在 `frontend/` 目录）

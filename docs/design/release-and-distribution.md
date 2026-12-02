@@ -4,7 +4,7 @@
 
 ## 初次配置和依赖更新
 
-在仓库 **Settings → Secrets and variables → Actions → Variables** 填写下列四项。URL 可使用 HTTPS 下载地址，或同一仓库的 Release 附件 API 地址（`https://api.github.com/repos/所有者/仓库/releases/assets/附件ID`）。后者支持私库草稿，可复用工作流自带的只读令牌。如果链接包含临时凭据，请改用受控分发地址，避免把凭据保存在仓库变量中。
+在仓库 **Settings → Secrets and variables → Actions → Variables** 填写下列四项。URL 可使用 HTTPS 下载地址，或同一仓库的 Release 附件 API 地址（`https://api.github.com/repos/所有者/仓库/releases/assets/附件ID`）。同仓库中已发布的构建材料预发布版可复用工作流自带的只读令牌。私库草稿附件需要写权限，宜放在专用的构建材料预发布版中。如果链接包含临时凭据，请改用受控分发地址，避免把凭据保存在仓库变量中。
 
 | 变量 | 文件或摘要 |
 | --- | --- |

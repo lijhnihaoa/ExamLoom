@@ -90,3 +90,15 @@ def test_ambiguous_duplicate_or_traversing_zip_member_fails(tmp_path):
         z.writestr("../notice.txt", b"not a safe archive member")
     result = invoke(tmp_path, archive, installed)
     assert result.returncode != 0 and "notice.txt" in result.stderr
+
+
+def test_zip_refuses_extra_file_and_even_a_reviewed_local_instruction(tmp_path):
+    archive, installed, review, policy = candidate(tmp_path)
+    with ZipFile(archive, "a") as z:
+        z.writestr("legal/notes.txt", b"not part of the reviewed attachment")
+        z.writestr("private/CLAUDE.md", b"local instruction")
+    policy["groups"]["review"]["materials"]["private/CLAUDE.md"] = hashlib.sha256(b"local instruction").hexdigest()
+    review.write_text(json.dumps(policy), encoding="utf-8")
+    result = invoke(tmp_path, archive, installed)
+    assert result.returncode != 0
+    assert "legal/notes.txt" in result.stderr and "private/CLAUDE.md" in result.stderr

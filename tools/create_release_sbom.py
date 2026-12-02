@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,7 +34,9 @@ def create_sbom(root: Path, version: str, output: Path, *, inventory: Path) -> N
     relationships = []
 
     def add(key, name, release=None, *, location=None, declared=None, sha=None, info=None, purl=None):
-        package_id = app if key == "application" else "SPDXRef-" + hashlib.sha256(key.encode()).hexdigest()
+        label = re.sub(r"[^A-Za-z0-9.-]+", "-", name).strip("-")
+        discriminator = hashlib.sha256(key.encode()).hexdigest()[:16]
+        package_id = app if key == "application" else f"SPDXRef-{label}-{discriminator}"
         package = {"SPDXID": package_id, "name": name, "downloadLocation": location or "NOASSERTION",
                    "filesAnalyzed": False, "licenseDeclared": declared or "NOASSERTION",
                    "licenseConcluded": "AGPL-3.0-only" if key == "application" else "NOASSERTION",
