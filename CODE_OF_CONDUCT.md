@@ -1,6 +1,6 @@
 # 贡献者行为准则
 
-我们希望 PaperMaker 的 Issue、Pull Request、代码评审、文档和其他公开交流都保持专业、清晰和相互尊重。
+我们希望 ExamLoom 的 Issue、Pull Request、代码评审、文档和其他公开交流都保持专业、清晰和相互尊重。
 
 ## 我们的标准
 
@@ -28,4 +28,4 @@
 
 请通过 GitHub 私密漏洞报告处理安全问题。其他行为问题可以联系仓库维护者，并提供链接、时间、相关参与者和可核实的事实。维护者会尽量及时、保密地处理报告。
 
-本准则参考 Contributor Covenant 2.1，并根据 PaperMaker 的公开资料和离线发布场景调整。
+本准则参考 Contributor Covenant 2.1，并根据 ExamLoom 的公开资料和离线发布场景调整。

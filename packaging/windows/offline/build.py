@@ -40,7 +40,7 @@ def build(deps, output):
         if not (deps / rel).is_file():
             raise FileNotFoundError(deps / rel)
     version = json.loads((FRONTEND / "package.json").read_text("utf-8"))["version"]
-    artifact = output / f"PaperSplitter-Setup-v{version}.exe"
+    artifact = output / f"ExamLoom-Setup-v{version}.exe"
     if artifact.exists():
         raise FileExistsError(f"Choose a new output directory: {artifact}")
     output.mkdir(exist_ok=True, parents=True)

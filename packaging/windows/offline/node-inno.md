@@ -3,7 +3,7 @@
 工具包包含 Node.js 22.18.0、npm 10.9.3、当前前端锁文件对应的 Windows x64 包，以及 Inno Setup 6.4.3 的便携编译器。首次在联网的 Windows x64 构建机上运行以下命令，选择源码目录以外的位置保存依赖。
 
 ```powershell
-.\packaging\windows\offline\prepare-node-inno.ps1 -DepsDir D:\PaperMaker-kit\deps
+.\packaging\windows\offline\prepare-node-inno.ps1 -DepsDir D:\ExamLoom-kit\deps
 ```
 
 同一命令可重复运行。可选参数 `-DownloadCache` 指定上游压缩包缓存位置。脚本核对下载文件的 SHA-256，根据 `frontend/package-lock.json` 填充 npm 缓存，然后在新目录中验证离线安装、前端构建及简体中文安装脚本编译。
@@ -11,7 +11,7 @@
 把整个 `deps` 目录复制到离线的 Windows x64 机器。下面的命令从项目根目录运行，产物位于 `frontend/dist/`。
 
 ```powershell
-$deps = 'D:\PaperMaker-kit\deps'
+$deps = 'D:\ExamLoom-kit\deps'
 $env:PATH = "$deps\node;$env:PATH"
 Set-Location frontend
 & "$deps\node\npm.cmd" ci --offline --ignore-scripts --include=dev --include=optional --no-audit --no-fund --cache "$deps\npm-cache"

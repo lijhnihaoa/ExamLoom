@@ -1,9 +1,10 @@
-; PaperSplitter Windows 安装脚本（Inno Setup 6）
+; 织卷 ExamLoom Windows 安装脚本（Inno Setup 6）
 ; 编译： iscc packaging\windows\installer.iss
 ; 前置： dist\PaperSplitter\ 已由 PyInstaller 产出；
 ;        packaging\windows\vendor\libreoffice\ 放好 LibreOffice Portable（含 program\soffice.exe）
 
-#define AppName "PaperSplitter"
+#define AppName "ExamLoom"
+#define AppDisplayName "织卷 ExamLoom"
 #define AppVersion "1.2.0"
 #define AppExe "PaperSplitter.exe"
 #ifndef AppDist
@@ -20,11 +21,14 @@
 #endif
 
 [Setup]
-AppName={#AppName}
+; 旧版以默认 AppName 作为 AppId。沿用它，升级时复用原安装目录和卸载登记。
+AppId=PaperSplitter
+AppName={#AppDisplayName}
 AppVersion={#AppVersion}
-AppPublisher=PaperSplitter
+AppPublisher={#AppName}
 DefaultDirName={autopf}\{#AppName}
-DefaultGroupName={#AppName}
+DefaultGroupName={#AppDisplayName}
+UsePreviousGroup=no
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=commandline
 ArchitecturesAllowed=x64compatible
@@ -37,6 +41,7 @@ SolidCompression=yes
 WizardStyle=modern
 ; 安装器自身的图标 + 「添加/删除程序」里显示的图标
 SetupIconFile=app.ico
+UninstallDisplayName={#AppDisplayName}
 UninstallDisplayIcon={app}\{#AppExe}
 
 [Languages]
@@ -58,15 +63,20 @@ Source: "licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesub
 Source: "{#NoticesDir}\inventory.json"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "{#NoticesDir}\*"; Excludes: "inventory.json"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs
 
+[InstallDelete]
+Type: files; Name: "{autoprograms}\PaperSplitter\PaperSplitter.lnk"; Check: UpgradingLegacyShortcuts
+Type: dirifempty; Name: "{autoprograms}\PaperSplitter"; Check: UpgradingLegacyShortcuts
+Type: files; Name: "{autodesktop}\PaperSplitter.lnk"; Tasks: desktopicon; Check: UpgradingLegacyShortcuts
+
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+Name: "{group}\{#AppDisplayName}"; Filename: "{app}\{#AppExe}"
+Name: "{autodesktop}\{#AppDisplayName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加图标:"
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "立即启动 {#AppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Description: "立即启动 {#AppDisplayName}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; 卸载时若用户勾选删数据，由 [Code] 处理；默认不删 ~/.paper_splitter
@@ -74,6 +84,17 @@ Filename: "{app}\{#AppExe}"; Description: "立即启动 {#AppName}"; Flags: nowa
 [Code]
 var
   DeleteDataCheckBox: TNewCheckBox;
+
+function UpgradingLegacyShortcuts: Boolean;
+var
+  PreviousDir, PreviousName: String;
+begin
+  Result := not WizardNoIcons and
+    RegQueryStringValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\PaperSplitter_is1', 'InstallLocation', PreviousDir) and
+    RegQueryStringValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\PaperSplitter_is1', 'DisplayName', PreviousName) and
+    (Pos('PaperSplitter', PreviousName) = 1) and
+    (CompareText(RemoveBackslashUnlessRoot(PreviousDir), ExpandConstant('{app}')) = 0);
+end;
 
 procedure InitializeUninstallProgressForm();
 begin

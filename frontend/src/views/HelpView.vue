@@ -25,7 +25,7 @@ const router = useRouter()
       <section class="hv-sec">
         <h3>访问与启动</h3>
         <ul>
-          <li>双击桌面或开始菜单的「PaperSplitter」启动，程序会自动打开浏览器到 <code>http://127.0.0.1:4100</code>。</li>
+          <li>双击桌面或开始菜单的「织卷 ExamLoom」启动，程序会自动打开浏览器到 <code>http://127.0.0.1:4100</code>。</li>
           <li>若浏览器没有自动弹出，手动在浏览器地址栏输入 <code>http://127.0.0.1:4100</code> 即可。</li>
           <li>关闭程序窗口即停止服务，页面将无法访问。</li>
           <li>你的数据保存在用户目录下的 <code>.paper_splitter</code> 文件夹。</li>
