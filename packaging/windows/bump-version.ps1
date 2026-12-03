@@ -1,4 +1,4 @@
-﻿# PaperSplitter 一键改版本号
+﻿# ExamLoom 一键改版本号
 # 用法（仓库任意位置）： powershell -ExecutionPolicy Bypass -File packaging\windows\bump-version.ps1 1.1.4
 # 同步源码、健康检查、前端和 Windows 安装器的版本号。
 param(

@@ -1,6 +1,6 @@
 # 拆题进度与首屏可用条件
 
-一份含有旧式公式的 Word 文档，拆出题干往往比生成整卷的预览图更快。PaperMaker 先保存题块和题目与答案的配对关系，把题目区按原顺序排列的前八个题块作为首批，跳过分节标题。只有三道题时就检查这三道。首批至少有一题，且引用的题图和行内图片都能读取时，工作台就可以显示题干。旧式公式的 WMF 预览可以随后补上。[可显示条件](../../backend/paper_splitter/services/media_status.py) · [解析流程](../../backend/paper_splitter/parsers/pipeline.py)
+一份含有旧式公式的 Word 文档，拆出题干往往比生成整卷的预览图更快。ExamLoom 先保存题块和题目与答案的配对关系，把题目区按原顺序排列的前八个题块作为首批，跳过分节标题。只有三道题时就检查这三道。首批至少有一题，且引用的题图和行内图片都能读取时，工作台就可以显示题干。旧式公式的 WMF 预览可以随后补上。[可显示条件](../../backend/paper_splitter/services/media_status.py) · [解析流程](../../backend/paper_splitter/parsers/pipeline.py)
 
 | 试卷状态 | 到达这一阶段时 |
 | --- | --- |

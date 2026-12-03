@@ -35,9 +35,9 @@ def release_notes(tag, commit, signed, changelog):
     entry = re.search(rf"^## {version}(?![\d.])[^\n]*\n(.*?)(?=^## |\Z)", changelog, re.M | re.S)
     changes = entry.group(1).strip() if entry else ""
     signature = "安装器已签署 Authenticode 签名。" if signed else "本版安装器未签署 Authenticode 签名。"
-    return (f"{changes}\n\n下载 PaperSplitter-Setup-{tag}.exe，可在 Windows 10/11 x64 离线安装。"
+    return (f"{changes}\n\n下载 ExamLoom-Setup-{tag}.exe，可在 Windows 10/11 x64 离线安装。"
             f"{signature}\n\n同页附安装器校验值、项目源码、第三方材料、组件清单和构建记录。"
-            f"\n\n<!-- PaperMaker release {tag} {commit} -->\n").lstrip()
+            f"\n\n<!-- ExamLoom release {tag} {commit} -->\n").lstrip()
 
 
 def missing_assets(remote, local):
@@ -66,17 +66,17 @@ def publish(folder, tag, commit, repo, changelog):
                 print(f"{tag} 已发布，所有附件摘要一致。")
                 return
             raise ValueError(f"{tag} 已发布，无法用重跑补写附件。")
-        marker = f"<!-- PaperMaker release {tag} {commit} -->"
+        marker = f"<!-- ExamLoom release {tag} {commit} -->"
         if marker not in (release["body"] or ""):
             raise ValueError("已有其他来源的同名草稿，请先核对该草稿。")
     else:
-        manifest = json.loads((folder / f"PaperMaker-{tag[1:]}-build-manifest.json").read_bytes())
+        manifest = json.loads((folder / f"ExamLoom-{tag[1:]}-build-manifest.json").read_bytes())
         notes = release_notes(tag, commit, manifest["authenticode"] == "signed", changelog)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "notes.md"
             path.write_text(notes, encoding="utf-8")
             gh("release", "create", tag, "--repo", repo, "--target", commit, "--verify-tag", "--draft",
-               "--title", f"PaperMaker {tag}", "--notes-file", path)
+               "--title", f"织卷 ExamLoom {tag}", "--notes-file", path)
         # gh also resolves a new draft when the existing Git tag is annotated.
         release_id = gh("release", "view", tag, "--repo", repo, "--json", "databaseId", "--jq", ".databaseId")
         release = api(f"repos/{repo}/releases/{release_id}")

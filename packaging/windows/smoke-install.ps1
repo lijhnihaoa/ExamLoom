@@ -5,7 +5,7 @@
 .PARAMETER InventoryPath
     可选。验证和卸载均成功后，保存安装目录中的 licenses/inventory.json 原件。
 .EXAMPLE
-    ./smoke-install.ps1 -InstallerPath ./PaperSplitter-Setup-v1.2.0.exe -ExpectedVersion 1.2.0
+    ./smoke-install.ps1 -InstallerPath ./ExamLoom-Setup-v1.2.0.exe -ExpectedVersion 1.2.0
 #>
 [CmdletBinding()]
 param(
@@ -19,7 +19,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw '需要 Windows。' }
 
 function Get-ProductRegistration {
-    # installer.iss 默认使用 AppName 作为 AppId。HKCU 的两个视图有时指向同一条登记。
+    # ExamLoom 沿用旧版 AppId。HKCU 的两个视图有时指向同一条登记。
     $subkey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\PaperSplitter_is1'
     foreach ($hive in 'CurrentUser', 'LocalMachine') {
         foreach ($view in 'Registry32', 'Registry64') {
@@ -30,6 +30,7 @@ function Get-ProductRegistration {
                     try {
                         [pscustomobject]@{
                             Hive = $hive
+                            DisplayName = $key.GetValue('DisplayName')
                             Location = $key.GetValue('InstallLocation')
                             Uninstall = $key.GetValue('UninstallString')
                         }
@@ -154,7 +155,7 @@ $lock = [Threading.Mutex]::new($false, 'Global\PaperMakerInstallerSmoke', [ref]$
 try {
     if (-not $created) { throw '已有另一次安装器冒烟正在进行。' }
     if (@(Get-ProductRegistration).Count -or [Diagnostics.Process]::GetProcessesByName('PaperSplitter').Length) {
-        throw '发现已有 PaperSplitter 安装或进程，已在安装前停止。'
+        throw '发现已有织卷或旧版 PaperSplitter 安装或进程，已在安装前停止。'
     }
     Assert-FreePort
 
@@ -191,10 +192,16 @@ try {
         Invoke-Inno $setup.FullName ($silent + @('/SP-','/CURRENTUSER','/NOCLOSEAPPLICATIONS','/NORESTARTAPPLICATIONS',
             '/NOICONS','/MERGETASKS=!desktopicon',"/DIR=$installDir","/LOG=$runDir\setup.log"))
         $setupFinished = $true
-        Assert-OwnRegistration @(Get-ProductRegistration)
+        $registrations = @(Get-ProductRegistration)
+        Assert-OwnRegistration $registrations
+        foreach ($registration in $registrations) {
+            if ($registration.DisplayName -cne '织卷 ExamLoom') { throw 'Windows 中显示的应用名称不正确。' }
+        }
         Assert-FreePort
         $app = Start-SmokeProcess $appExe
         Wait-AppHealth $app
+        $page = Invoke-WebRequest "http://127.0.0.1:$port/" -NoProxy -MaximumRedirection 0 -TimeoutSec 5
+        if ($page.Content -cnotmatch '<title>[^<]*ExamLoom[^<]*</title>') { throw '安装包首页未显示 ExamLoom。' }
         if (-not [IO.File]::Exists((Join-Path $dataDir 'paper_splitter.db'))) { throw '临时数据目录缺少首启数据库。' }
         $inventoryBytes = [IO.File]::ReadAllBytes((Join-Path $installDir 'licenses/inventory.json'))
         $json = [Text.Encoding]::UTF8.GetString($inventoryBytes).TrimStart([char]0xfeff)

@@ -1,4 +1,4 @@
-"""PaperSplitter 冻结启动器（PyInstaller 入口）。
+"""ExamLoom 冻结启动器（PyInstaller 入口）。
 
 负责冻结环境下的：前端目录与 soffice 路径定位、首启数据库迁移、开浏览器、起 uvicorn。
 非冻结环境下也可直接 `python packaging/windows/launcher.py` 跑（开发自测）。

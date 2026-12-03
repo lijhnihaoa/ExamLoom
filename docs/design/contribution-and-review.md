@@ -1,6 +1,6 @@
 # 贡献与自动审核
 
-PaperMaker 的 Pull Request 先经过自动检查，再由维护者审核。自动检查验证可以重复判断的事项，维护者负责确认行为、设计取舍和公开资料边界。[Pull Request 模板](../../.github/PULL_REQUEST_TEMPLATE.md) · [贡献指南](../../CONTRIBUTING.md)
+ExamLoom 的 Pull Request 先经过自动检查，再由维护者审核。自动检查验证可以重复判断的事项，维护者负责确认行为、设计取舍和公开资料边界。[Pull Request 模板](../../.github/PULL_REQUEST_TEMPLATE.md) · [贡献指南](../../CONTRIBUTING.md)
 
 ## 提交者需要提供什么
 

@@ -78,7 +78,7 @@ def create_app() -> FastAPI:
                 pass
             await queue.stop()
 
-    app = FastAPI(title="Paper Splitter", lifespan=lifespan)
+    app = FastAPI(title="织卷 ExamLoom", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173"],

@@ -1,6 +1,6 @@
 # Word 试卷如何拆成题块
 
-PaperMaker 1.2.0 的试卷上传入口只接受 `.docx`。上传 PDF 时，界面会提示先用 Word 打开并另存为 `.docx`。代码中另有文本 PDF 和扫描 PDF 解析器，属于内部解析能力。上传一份新的 Word 文档后，后台开始拆题，用户可以继续操作。[上传接口](../../backend/paper_splitter/routers/papers.py) · [上传格式测试](../../backend/tests/test_papers_upload.py)
+ExamLoom 1.2.0 的试卷上传入口只接受 `.docx`。上传 PDF 时，界面会提示先用 Word 打开并另存为 `.docx`。代码中另有文本 PDF 和扫描 PDF 解析器，属于内部解析能力。上传一份新的 Word 文档后，后台开始拆题，用户可以继续操作。[上传接口](../../backend/paper_splitter/routers/papers.py) · [上传格式测试](../../backend/tests/test_papers_upload.py)
 
 重新上传时，系统按文件内容的 SHA-256 查重。仅改了文件名，仍会沿用原有试卷编号和题块，把这份试卷排到所在列表顶部。正在解析的同一文件也会沿用原任务。如果上次解析失败，再次上传会创建新任务。如果文件内容发生变化，则保留两份独立记录。[去重测试](../../backend/tests/test_upload_dedup.py)
 

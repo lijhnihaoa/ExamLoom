@@ -22,7 +22,7 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 $env:PAPER_SPLITTER_HOME = (New-Item -ItemType Directory -Force ..\.run\data).FullName
 .\.venv\Scripts\python.exe -m alembic upgrade head
-.\.venv\Scripts\paper-splitter.exe --reload
+.\.venv\Scripts\examloom.exe --reload
 ```
 
 macOS / Linux：
@@ -35,7 +35,7 @@ python -m pip install -e ".[dev]"
 export PAPER_SPLITTER_HOME="$(cd .. && pwd)/.run/data"
 mkdir -p "$PAPER_SPLITTER_HOME"
 alembic upgrade head
-paper-splitter --reload
+examloom --reload
 ```
 
 这组命令把数据库和试卷写入仓库的 `.run/data/`，Git 会忽略它。重新开终端时，也要设置同一个 `PAPER_SPLITTER_HOME`；不设置时源码版会使用用户目录下的 `.paper_splitter/`。打开 <http://127.0.0.1:4100/api/health>，看到 `"status":"ok"` 表示后端已启动。
@@ -78,12 +78,12 @@ AI 辅助审核默认关闭。有 Copilot 评审权益的维护者可在适合�
 
 ## 构建 Windows 安装包
 
-用户只需把 `PaperSplitter-Setup-v版本号.exe` 拷到 Windows 10/11 x64 电脑上，双击即可离线安装。
+用户只需把 `ExamLoom-Setup-v版本号.exe` 拷到 Windows 10/11 x64 电脑上，双击即可离线安装。
 
 维护者可以在联网的 Windows x64 电脑上从源码构建这个安装程序。准备 Python 3.11 或以上、GTK for Windows 2022-01-04、LibreOffice Writer 26.2.4.2 x64 和 Microsoft VC++ 14.50.35719 x64 Minimum Runtime 的 `cab1.cab`。在仓库根目录运行下列命令，将示例中的路径替换为实际目录。首次构建时运行前三条准备脚本，以后依赖版本相同可直接运行 `build.ps1`。
 
 ```powershell
-$deps = 'D:\PaperMaker-kit\deps'
+$deps = 'D:\ExamLoom-kit\deps'
 .\packaging\windows\offline\prepare-python.ps1 -DepsDir $deps
 .\packaging\windows\offline\prepare-node-inno.ps1 -DepsDir $deps
 py -3.11 packaging/windows/offline/prepare-native.py --deps $deps --gtk 'D:\upstream\GTK' --libreoffice 'D:\upstream\LibreOffice' --vc-cab 'D:\upstream\vcRuntimeMinimum_amd64\cab1.cab'
