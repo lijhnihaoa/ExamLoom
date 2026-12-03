@@ -105,7 +105,7 @@ jobs:
           python tools/unpack_release_kit.py $archive "$env:RUNNER_TEMP/kit"
       - name: 使用已检出的构建脚本打包
         run: ./packaging/windows/build.ps1 -DepsDir "$env:RUNNER_TEMP/kit/deps" -OutputDir "$env:RUNNER_TEMP/unsigned"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-installer
           path: ${{ runner.temp }}/unsigned/ExamLoom-Setup-${{ needs.resolve.outputs.tag }}.exe
@@ -148,7 +148,7 @@ jobs:
         run: |
           $sig = Get-AuthenticodeSignature -LiteralPath "$env:RUNNER_TEMP/sign/ExamLoom-Setup-$env:TAG.exe"
           if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw "安装器签名或时间戳无效：$($sig.Status)" }
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-installer
           path: ${{ runner.temp }}/sign/*.exe
@@ -206,7 +206,7 @@ jobs:
           git archive --format=zip "--output=$env:ASSETS/ExamLoom-$env:VERSION-source.zip" $env:COMMIT
           python tools/create_release_sbom.py --root . --version $env:VERSION --inventory "$env:ASSETS/ExamLoom-$env:VERSION-inventory.json" --output "$env:ASSETS/ExamLoom-$env:VERSION-sbom.spdx.json"
           python tools/release_assets.py prepare $env:ASSETS $env:TAG $env:COMMIT --kit-sha $env:KIT_SHA.ToLowerInvariant() --sources-sha $env:SOURCES_SHA.ToLowerInvariant() --signed $env:SIGNED --run-url $env:RUN_URL
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-metadata
           path: |
