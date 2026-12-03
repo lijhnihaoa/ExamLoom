@@ -18,6 +18,9 @@ else:
     from release_inventory import REVIEW_PATH, read_inventory
 
 
+REPOSITORY_URL = "https://github.com/lijhnihaoa/PaperMaker-public"
+
+
 def create_sbom(root: Path, version: str, output: Path, *, inventory: Path) -> None:
     actual, pypi, npm, fingerprints = read_inventory(root, inventory, version)
     review = root / REVIEW_PATH
@@ -56,7 +59,7 @@ def create_sbom(root: Path, version: str, output: Path, *, inventory: Path) -> N
                               "relatedSpdxElement": package_id})
 
     add("application", "PaperMaker", version, declared="AGPL-3.0-only",
-        location="https://github.com/lijhnihaoa/PaperMaker")
+        location=REPOSITORY_URL)
     for key, package in sorted(pypi.items()):
         add("pypi/" + key, package["name"], package["version"],
             purl=f"pkg:pypi/{key}@{package['version']}",
@@ -83,7 +86,7 @@ def create_sbom(root: Path, version: str, output: Path, *, inventory: Path) -> N
     document = {
         "spdxVersion": "SPDX-2.3", "dataLicense": "CC0-1.0", "SPDXID": document_id,
         "name": f"PaperMaker-{version}-windows-x64",
-        "documentNamespace": f"https://github.com/lijhnihaoa/PaperMaker/releases/v{version}/sbom/{uuid4()}",
+        "documentNamespace": f"{REPOSITORY_URL}/releases/v{version}/sbom/{uuid4()}",
         "creationInfo": {"created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                          "creators": ["Tool: PaperMaker create_release_sbom.py"]},
         "comment": "Scope: wheel inputs matched by the freeze, installed production npm dependencies, identified "

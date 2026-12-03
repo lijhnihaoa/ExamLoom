@@ -6,7 +6,9 @@
 
 ## Windows 用户：做出第一份练习
 
-1. 在 Windows 10/11 x64 上双击 `PaperSplitter-Setup-v版本号.exe`。安装包可以用 U 盘拷到离线电脑，自带 Python、界面、LibreOffice 和 PDF 运行库。安装后从开始菜单打开 **PaperSplitter**，使用电脑现有的浏览器访问 <http://127.0.0.1:4100>。已发布版本的安装包可在 [Releases](../../releases) 查找。
+请先到 [Releases](../../releases) 下载 Windows 安装包。如果页面为空，首个公开安装包仍在准备中。
+
+1. 在 Windows 10/11 x64 上双击 `PaperSplitter-Setup-v版本号.exe`。安装包可以用 U 盘拷到离线电脑，自带 Python、界面、LibreOffice 和 PDF 运行库。安装后从开始菜单打开 **PaperSplitter**，使用电脑现有的浏览器访问 <http://127.0.0.1:4100>。
 2. 点击顶栏 **上传试卷 → 选择文件 → 开始上传**，选择自己的 Word 试卷或安装目录里的 `examples\sample.docx`。仓库中也提供[同一份自制样卷](backend/tests/fixtures/papers/sample.docx?raw=1)。
 3. 在 **选择组卷 → 新建组卷** 中输入名称，回车后选中这份组卷。双击想保留的题块，或把它们拖到右侧组卷区；在组卷区拖动题目调整顺序。
 4. 点击 **导出**，选择 **PDF**。这里有一份从同一样卷生成的[示例 PDF](examples/sample-output.pdf)，可以先看看成品。

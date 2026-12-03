@@ -31,7 +31,7 @@
 
 ## 签名与来源证明
 
-公开仓库的工作流使用 GitHub Artifact Attestations 为最终安装器和构建清单签发来源证明。持有相应 Enterprise 权益的私库可设置 `PAPERMAKER_ATTEST_PRIVATE=true`。在 GitHub CLI 上运行 `gh attestation verify 安装器文件 -R lijhnihaoa/PaperMaker` 即可验证构建者，实际源码提交与依赖摘要见同版构建清单。手动运行时请从发布 Tag 发起，使证明中的工作流版本与源码版本一致。[GitHub 来源证明](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
+公开仓库的工作流使用 GitHub Artifact Attestations 为最终安装器和构建清单签发来源证明。持有相应 Enterprise 权益的私库可设置 `PAPERMAKER_ATTEST_PRIVATE=true`。在 GitHub CLI 上运行 `gh attestation verify 安装器文件 -R lijhnihaoa/PaperMaker-public` 即可验证构建者，实际源码提交与依赖摘要见同版构建清单。手动运行时请从发布 Tag 发起，使证明中的工作流版本与源码版本一致。[GitHub 来源证明](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
 
 Windows 发布者签名按需配置。默认交付未签名的安装器，Release 说明会列出签名状态。启用前请准备已通过身份验证的 Azure Artifact Signing 帐户和公开信任的证书配置文件。
 
