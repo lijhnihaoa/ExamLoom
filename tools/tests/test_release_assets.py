@@ -32,7 +32,7 @@ def assets(tmp_path):
 def test_downloaded_attachments_reject_missing_extra_or_changed_files(assets):
     folder, hashes = assets
     assert hashes == verify(folder, TAG, COMMIT)
-    installer = folder / f"PaperSplitter-Setup-{TAG}.exe"
+    installer = folder / f"ExamLoom-Setup-{TAG}.exe"
     renamed = installer.rename(folder / "other.exe")
     with pytest.raises(ValueError, match="名称"):
         verify(folder, TAG, COMMIT)
@@ -45,7 +45,7 @@ def test_downloaded_attachments_reject_missing_extra_or_changed_files(assets):
 def test_release_retry_resumes_a_matching_draft_and_refuses_a_changed_published_binary(assets, monkeypatch):
     folder, hashes = assets
     release = {"id": 10, "tag_name": TAG, "draft": True, "assets": [],
-               "body": f"<!-- PaperMaker release {TAG} {COMMIT} -->"}
+               "body": f"<!-- ExamLoom release {TAG} {COMMIT} -->"}
     phases = []
     def gh(*args):
         if "--slurp" in args:

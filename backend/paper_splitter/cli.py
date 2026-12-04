@@ -28,7 +28,7 @@ def _serve(reload: bool = False) -> None:
     data_home().mkdir(parents=True, exist_ok=True)
     cfg = load_config()
     url = f"http://{cfg.server.host}:{cfg.server.port}"
-    print(f"Paper Splitter starting on {url}" + (" (reload)" if reload else ""))
+    print(f"ExamLoom starting on {url}" + (" (reload)" if reload else ""))
     # reload 模式下不自动开浏览器：reloader 会父子双进程,避免开两次
     if cfg.server.auto_open_browser and not reload:
         webbrowser.open(url)
@@ -60,7 +60,7 @@ def _cmd_reparse(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog='paper-splitter')
+    parser = argparse.ArgumentParser()
     parser.add_argument('--reload', action='store_true',
                         help='开发模式：代码改动自动重启（生产/打包勿用）')
     sub = parser.add_subparsers(dest='cmd')

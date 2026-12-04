@@ -108,7 +108,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: unsigned-installer
-          path: ${{ runner.temp }}/unsigned/PaperSplitter-Setup-${{ needs.resolve.outputs.tag }}.exe
+          path: ${{ runner.temp }}/unsigned/ExamLoom-Setup-${{ needs.resolve.outputs.tag }}.exe
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
@@ -137,7 +137,7 @@ jobs:
           endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
           signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
           certificate-profile-name: ${{ vars.AZURE_CERTIFICATE_PROFILE }}
-          files: ${{ runner.temp }}\sign\PaperSplitter-Setup-${{ needs.resolve.outputs.tag }}.exe
+          files: ${{ runner.temp }}\sign\ExamLoom-Setup-${{ needs.resolve.outputs.tag }}.exe
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
@@ -146,7 +146,7 @@ jobs:
         env:
           TAG: ${{ needs.resolve.outputs.tag }}
         run: |
-          $sig = Get-AuthenticodeSignature -LiteralPath "$env:RUNNER_TEMP/sign/PaperSplitter-Setup-$env:TAG.exe"
+          $sig = Get-AuthenticodeSignature -LiteralPath "$env:RUNNER_TEMP/sign/ExamLoom-Setup-$env:TAG.exe"
           if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw "安装器签名或时间戳无效：$($sig.Status)" }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -185,16 +185,16 @@ jobs:
           path: ${{ env.ASSETS }}
       - name: 静默安装、确认启动版本、导出实际库存并卸载
         run: |
-          ./packaging/windows/smoke-install.ps1 -InstallerPath "$env:ASSETS/PaperSplitter-Setup-$env:TAG.exe" -ExpectedVersion $env:VERSION -InventoryPath "$env:ASSETS/PaperMaker-$env:VERSION-inventory.json"
+          ./packaging/windows/smoke-install.ps1 -InstallerPath "$env:ASSETS/ExamLoom-Setup-$env:TAG.exe" -ExpectedVersion $env:VERSION -InventoryPath "$env:ASSETS/ExamLoom-$env:VERSION-inventory.json"
       - name: 下载并核对第三方材料
         env:
           GITHUB_TOKEN: ${{ github.token }}
           INPUT_URL: ${{ inputs.third_party_sources_url || vars.PAPERMAKER_THIRD_PARTY_SOURCES_URL }}
           INPUT_SHA256: ${{ inputs.third_party_sources_sha256 || vars.PAPERMAKER_THIRD_PARTY_SOURCES_SHA256 }}
         run: |
-          $archive = "$env:ASSETS/PaperMaker-$env:VERSION-third-party-sources.zip"
+          $archive = "$env:ASSETS/ExamLoom-$env:VERSION-third-party-sources.zip"
           ./packaging/windows/get-release-input.ps1 -OutputPath $archive
-          python tools/check_release_sources.py --root . --version $env:VERSION --inventory "$env:ASSETS/PaperMaker-$env:VERSION-inventory.json" --archive $archive
+          python tools/check_release_sources.py --root . --version $env:VERSION --inventory "$env:ASSETS/ExamLoom-$env:VERSION-inventory.json" --archive $archive
       - name: 导出源码、组件与附件摘要
         env:
           KIT_SHA: ${{ inputs.kit_sha256 || vars.PAPERMAKER_BUILD_KIT_SHA256 }}
@@ -203,8 +203,8 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          git archive --format=zip "--output=$env:ASSETS/PaperMaker-$env:VERSION-source.zip" $env:COMMIT
-          python tools/create_release_sbom.py --root . --version $env:VERSION --inventory "$env:ASSETS/PaperMaker-$env:VERSION-inventory.json" --output "$env:ASSETS/PaperMaker-$env:VERSION-sbom.spdx.json"
+          git archive --format=zip "--output=$env:ASSETS/ExamLoom-$env:VERSION-source.zip" $env:COMMIT
+          python tools/create_release_sbom.py --root . --version $env:VERSION --inventory "$env:ASSETS/ExamLoom-$env:VERSION-inventory.json" --output "$env:ASSETS/ExamLoom-$env:VERSION-sbom.spdx.json"
           python tools/release_assets.py prepare $env:ASSETS $env:TAG $env:COMMIT --kit-sha $env:KIT_SHA.ToLowerInvariant() --sources-sha $env:SOURCES_SHA.ToLowerInvariant() --signed $env:SIGNED --run-url $env:RUN_URL
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -250,7 +250,7 @@ jobs:
           INPUT_URL: ${{ inputs.third_party_sources_url || vars.PAPERMAKER_THIRD_PARTY_SOURCES_URL }}
           INPUT_SHA256: ${{ inputs.third_party_sources_sha256 || vars.PAPERMAKER_THIRD_PARTY_SOURCES_SHA256 }}
           VERSION: ${{ needs.resolve.outputs.version }}
-        run: ./packaging/windows/get-release-input.ps1 -OutputPath "./release-assets/PaperMaker-$env:VERSION-third-party-sources.zip"
+        run: ./packaging/windows/get-release-input.ps1 -OutputPath "./release-assets/ExamLoom-$env:VERSION-third-party-sources.zip"
       - name: 复核每份附件
         run: python3 tools/release_assets.py verify release-assets "$TAG" "$COMMIT"
       - name: 签发构建来源证明

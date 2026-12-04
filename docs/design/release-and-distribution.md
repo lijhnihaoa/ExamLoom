@@ -1,6 +1,8 @@
 # 版本发布与 Windows 安装包
 
-维护者把 `vMAJOR.MINOR.PATCH` Tag 推到 GitHub 后，Actions 在 Windows x64 构建 `PaperSplitter-Setup-v版本号.exe`。用户可把这一个文件拷到 Windows 10/11 x64 电脑上离线安装。安装包自带 Python、前端、LibreOffice Writer 和 PDF 运行库。
+维护者把 `vMAJOR.MINOR.PATCH` Tag 推到 GitHub 后，Actions 在 Windows x64 构建 `ExamLoom-Setup-v版本号.exe`。用户可把这一个文件拷到 Windows 10/11 x64 电脑上离线安装。安装包自带 Python、前端、LibreOffice Writer 和 PDF 运行库。
+
+开始菜单和 Windows 已安装应用显示「织卷 ExamLoom」。安装器沿用旧版的 `AppId=PaperSplitter` 和 `PaperSplitter.exe` 启动文件，已有快捷方式可以继续使用。升级时沿用原安装目录，试卷和组卷仍从用户目录的 `.paper_splitter` 读取。
 
 ## 初次配置和依赖更新
 
@@ -31,7 +33,7 @@
 
 ## 签名与来源证明
 
-公开仓库的工作流使用 GitHub Artifact Attestations 为最终安装器和构建清单签发来源证明。持有相应 Enterprise 权益的私库可设置 `PAPERMAKER_ATTEST_PRIVATE=true`。在 GitHub CLI 上运行 `gh attestation verify 安装器文件 -R lijhnihaoa/PaperMaker-public` 即可验证构建者，实际源码提交与依赖摘要见同版构建清单。手动运行时请从发布 Tag 发起，使证明中的工作流版本与源码版本一致。[GitHub 来源证明](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
+公开仓库的工作流使用 GitHub Artifact Attestations 为最终安装器和构建清单签发来源证明。持有相应 Enterprise 权益的私库可设置 `PAPERMAKER_ATTEST_PRIVATE=true`。在 GitHub CLI 上运行 `gh attestation verify 安装器文件 -R lijhnihaoa/ExamLoom` 即可验证构建者，实际源码提交与依赖摘要见同版构建清单。手动运行时请从发布 Tag 发起，使证明中的工作流版本与源码版本一致。[GitHub 来源证明](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
 
 Windows 发布者签名按需配置。默认交付未签名的安装器，Release 说明会列出签名状态。启用前请准备已通过身份验证的 Azure Artifact Signing 帐户和公开信任的证书配置文件。
 
@@ -43,8 +45,8 @@ Windows 发布者签名按需配置。默认交付未签名的安装器，Releas
 
 | 附件 | 用途 |
 | --- | --- |
-| `PaperSplitter-Setup-v版本号.exe`、同名 `.sha256` | 离线安装并校验下载 |
-| `PaperMaker-版本号-source.zip`、同名 `.sha256` | 本次构建的项目源码 |
-| `PaperMaker-版本号-third-party-sources.zip`、同名 `.sha256` | 按第三方组件各自条款提供的源码和声明 |
-| `PaperMaker-版本号-inventory.json`、`PaperMaker-版本号-sbom.spdx.json` | 安装器内的组件记录及标准格式清单 |
-| `PaperMaker-版本号-build-manifest.json` | 提交、构建输入摘要、签名状态及其他八份附件的摘要 |
+| `ExamLoom-Setup-v版本号.exe`、同名 `.sha256` | 离线安装并校验下载 |
+| `ExamLoom-版本号-source.zip`、同名 `.sha256` | 本次构建的项目源码 |
+| `ExamLoom-版本号-third-party-sources.zip`、同名 `.sha256` | 按第三方组件各自条款提供的源码和声明 |
+| `ExamLoom-版本号-inventory.json`、`ExamLoom-版本号-sbom.spdx.json` | 安装器内的组件记录及标准格式清单 |
+| `ExamLoom-版本号-build-manifest.json` | 提交、构建输入摘要、签名状态及其他八份附件的摘要 |

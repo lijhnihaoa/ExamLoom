@@ -1,4 +1,4 @@
-# PaperMaker / PaperSplitter 第三方声明
+# 织卷 ExamLoom 第三方声明
 
 本项目原创代码采用 [GNU Affero General Public License 第 3 版](LICENSE)（SPDX：`AGPL-3.0-only`）。第三方作品仍保留其原版权和许可；本项目的授权不涉及使用者导入的试卷、图片或字体。Windows 安装目录顶层有 `LICENSE` 和本文件，第三方声明在 `licenses\` 和 `libreoffice\`。
 

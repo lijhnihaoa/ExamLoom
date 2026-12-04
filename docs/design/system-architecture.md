@@ -1,6 +1,6 @@
 # 从原卷到新卷的数据流
 
-PaperMaker 在一台电脑上完成拆题、选题和排版。浏览器运行 Vue 工作台，本机 FastAPI 服务提供界面文件、接收 Word 原卷并返回导出结果。上传时，服务先保存原件，创建试卷记录，再把解析任务放入进程内的队列。用户可以在后台处理这份原卷时继续编辑其他组卷。[服务入口](../../backend/paper_splitter/main.py) · [上传接口](../../backend/paper_splitter/routers/papers.py)
+ExamLoom 在一台电脑上完成拆题、选题和排版。浏览器运行 Vue 工作台，本机 FastAPI 服务提供界面文件、接收 Word 原卷并返回导出结果。上传时，服务先保存原件，创建试卷记录，再把解析任务放入进程内的队列。用户可以在后台处理这份原卷时继续编辑其他组卷。[服务入口](../../backend/paper_splitter/main.py) · [上传接口](../../backend/paper_splitter/routers/papers.py)
 
 ```mermaid
 flowchart TD

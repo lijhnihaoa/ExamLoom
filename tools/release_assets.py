@@ -15,8 +15,8 @@ def sha256(path):
 def asset_names(tag):
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
         raise ValueError(f"无效的版本 Tag：{tag}")
-    prefix = f"PaperMaker-{tag[1:]}"
-    binaries = [f"PaperSplitter-Setup-{tag}.exe", f"{prefix}-source.zip", f"{prefix}-third-party-sources.zip"]
+    prefix = f"ExamLoom-{tag[1:]}"
+    binaries = [f"ExamLoom-Setup-{tag}.exe", f"{prefix}-source.zip", f"{prefix}-third-party-sources.zip"]
     extras = [f"{prefix}-inventory.json", f"{prefix}-sbom.spdx.json"]
     return binaries, extras, f"{prefix}-build-manifest.json"
 

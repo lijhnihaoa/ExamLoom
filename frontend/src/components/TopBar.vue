@@ -16,7 +16,7 @@ const router = useRouter()
 
 <template>
   <header class="top">
-    <div class="logo" title="Paper Splitter" aria-label="Paper Splitter"></div>
+    <div class="logo" title="织卷 ExamLoom" aria-label="织卷 ExamLoom"></div>
     <!-- 上传试卷:贴近左侧「试卷栏」(PaperList);组卷下拉+导出:贴近右侧「组卷区」(CanvasArea)。
          顶栏左右镜像内容区,每个操作落在它内容区的同侧。 -->
     <button class="btn ghost" :disabled="ui.anyListSelecting" @click="open = true">＋ 上传试卷</button>
