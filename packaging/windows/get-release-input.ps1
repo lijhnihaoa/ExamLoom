@@ -9,14 +9,7 @@ if (!$url.IsAbsoluteUri -or $url.Scheme -ne 'https' -or $env:INPUT_SHA256 -notma
 }
 $headers = @{}
 if ($env:GITHUB_TOKEN -and $url.Host -eq 'api.github.com' -and $url.IsDefaultPort -and
-    $url.AbsolutePath -match '^/repos/[^/]+/[^/]+/releases/assets/[0-9]+) {
-    $headers = @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = 'application/octet-stream' }
-}
-Invoke-WebRequest -Uri $url -Headers $headers -OutFile $OutputPath
-if ((Get-FileHash -LiteralPath $OutputPath -Algorithm SHA256).Hash -ne $env:INPUT_SHA256) {
-    throw '下载的构建输入与预期 SHA-256 不匹配。'
-}
-) {
+    $url.AbsolutePath -match '^/repos/[^/]+/[^/]+/releases/assets/[0-9]+$') {
     $headers = @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = 'application/octet-stream' }
 }
 Invoke-WebRequest -Uri $url -Headers $headers -OutFile $OutputPath
