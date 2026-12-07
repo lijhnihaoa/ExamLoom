@@ -96,7 +96,7 @@ jobs:
           python-version: '3.11'
       - name: 校验依赖包并仅解压 deps
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ secrets.MATERIALS_TOKEN }}
           INPUT_URL: ${{ inputs.kit_url || vars.PAPERMAKER_BUILD_KIT_URL }}
           INPUT_SHA256: ${{ inputs.kit_sha256 || vars.PAPERMAKER_BUILD_KIT_SHA256 }}
         run: |
@@ -188,7 +188,7 @@ jobs:
           ./packaging/windows/smoke-install.ps1 -InstallerPath "$env:ASSETS/ExamLoom-Setup-$env:TAG.exe" -ExpectedVersion $env:VERSION -InventoryPath "$env:ASSETS/ExamLoom-$env:VERSION-inventory.json"
       - name: 下载并核对第三方材料
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ secrets.MATERIALS_TOKEN }}
           INPUT_URL: ${{ inputs.third_party_sources_url || vars.PAPERMAKER_THIRD_PARTY_SOURCES_URL }}
           INPUT_SHA256: ${{ inputs.third_party_sources_sha256 || vars.PAPERMAKER_THIRD_PARTY_SOURCES_SHA256 }}
         run: |
@@ -246,7 +246,7 @@ jobs:
       - name: 取回已验收的第三方附件
         shell: pwsh
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ secrets.MATERIALS_TOKEN }}
           INPUT_URL: ${{ inputs.third_party_sources_url || vars.PAPERMAKER_THIRD_PARTY_SOURCES_URL }}
           INPUT_SHA256: ${{ inputs.third_party_sources_sha256 || vars.PAPERMAKER_THIRD_PARTY_SOURCES_SHA256 }}
           VERSION: ${{ needs.resolve.outputs.version }}
