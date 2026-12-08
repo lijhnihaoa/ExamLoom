@@ -1,0 +1,79 @@
+name: 一键发版
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 版本号，例如 1.2.1
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: 校验版本号格式
+        shell: pwsh
+        run: |
+          if ("${{ inputs.version }}" -notmatch '^\d+\.\d+\.\d+$') {
+            throw '版本号格式应为 x.y.z，例如 1.2.1'
+          }
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          token: ${{ secrets.RELEASE_TOKEN }}
+          fetch-depth: 0
+
+      - name: 同步 5 处版本号
+        shell: pwsh
+        run: ./packaging/windows/bump-version.ps1 "${{ inputs.version }}"
+
+      - name: 提交版本分支
+        shell: pwsh
+        run: |
+          git config user.name "lijhnihaoa"
+          git config user.email "muzijunhui@outlook.com"
+          $branch = "release/v${{ inputs.version }}"
+          git checkout -b $branch
+          git add -A
+          git commit -m "chore: 发布 v${{ inputs.version }}"
+          git push origin $branch
+
+      - name: 创建 PR 并开启自动合并
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          $v = "${{ inputs.version }}"
+          $branch = "release/v$v"
+          $url = gh pr create --title "chore: 发布 v$v" --body "一键发版：版本号已同步到 $v。" --base main --head $branch
+          $prNum = ($url -split '/')[-1]
+          gh pr merge $prNum --squash --delete-branch --auto
+          "PR_NUM=$prNum" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: 等待合并并打 tag
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          $v = "${{ inputs.version }}"
+          $prNum = $env:PR_NUM
+          $deadline = (Get-Date).AddMinutes(30)
+          $state = ''
+          while ((Get-Date) -lt $deadline) {
+            $state = gh pr view $prNum --json state -q .state
+            if ($state -eq 'MERGED') { break }
+            if ($state -eq 'CLOSED') { throw '版本 PR 被关闭（未合并），可能 CI 未通过' }
+            Start-Sleep -Seconds 30
+          }
+          if ($state -ne 'MERGED') { throw "等待合并超时（最后状态 $state）" }
+          git fetch origin main
+          git checkout main
+          git reset --hard origin/main
+          git tag -a "v$v" -m "发布 $v"
+          git push origin "refs/tags/v$v"
+          Write-Host "已打 tag v$v，release 工作流将自动构建并发布。"
