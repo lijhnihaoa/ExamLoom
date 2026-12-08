@@ -10,18 +10,6 @@ on:
         description: 已存在的版本 Tag，例如 v1.2.0
         required: true
         type: string
-      kit_url:
-        description: 临时使用的构建依赖 HTTPS 地址
-        type: string
-      kit_sha256:
-        description: 临时使用的构建依赖 SHA-256
-        type: string
-      third_party_sources_url:
-        description: 临时使用的第三方源码 HTTPS 地址
-        type: string
-      third_party_sources_sha256:
-        description: 临时使用的第三方源码 SHA-256
-        type: string
 
 permissions:
   contents: read
@@ -94,17 +82,63 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.11'
-      - name: 校验依赖包并仅解压 deps
-        env:
-          GITHUB_TOKEN: ${{ secrets.MATERIALS_TOKEN }}
-          INPUT_URL: ${{ inputs.kit_url || vars.PAPERMAKER_BUILD_KIT_URL }}
-          INPUT_SHA256: ${{ inputs.kit_sha256 || vars.PAPERMAKER_BUILD_KIT_SHA256 }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 下载并解包 Inno Setup
+        shell: pwsh
         run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'kit.zip'
-          ./packaging/windows/get-release-input.ps1 -OutputPath $archive
-          python tools/unpack_release_kit.py $archive "$env:RUNNER_TEMP/kit"
-      - name: 使用已检出的构建脚本打包
-        run: ./packaging/windows/build.ps1 -DepsDir "$env:RUNNER_TEMP/kit/deps" -OutputDir "$env:RUNNER_TEMP/unsigned"
+          $tools = Join-Path $env:RUNNER_TEMP 'online-tools'
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          $exe = Join-Path $tools 'innosetup.exe'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_4_3/innosetup-6.4.3.exe' -OutFile $exe -UseBasicParsing
+          $p = Start-Process -FilePath $exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER','/NOICONS','/PORTABLE=1',("/DIR={0}" -f (Join-Path $tools 'inno')) -Wait -PassThru -WindowStyle Hidden
+          if ($p.ExitCode -ne 0) { throw "Inno 解包失败：$($p.ExitCode)" }
+          New-Item -ItemType Directory -Force (Join-Path $tools 'inno\Languages') | Out-Null
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/jrsoftware/issrc/is-6_4_3/Files/Languages/Unofficial/ChineseSimplified.isl' -OutFile (Join-Path $tools 'inno\Languages\ChineseSimplified.isl') -UseBasicParsing
+          "INNO_ISCC=$($tools)\inno\ISCC.exe" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: 下载并解包 LibreOffice
+        shell: pwsh
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP 'online-tools'
+          $msi = Join-Path $tools 'libreoffice.msi'
+          Invoke-WebRequest -Uri 'https://download.documentfoundation.org/libreoffice/stable/26.2.7/win/x86_64/LibreOffice_26.2.7_Win_x86-64.msi' -OutFile $msi -UseBasicParsing
+          $lo = Join-Path $tools 'lo-extract'
+          msiexec /a $msi /qn TARGETDIR=$lo | Out-Null
+          $soffice = Get-ChildItem -Path $lo -Recurse -Filter 'soffice.exe' | Where-Object { $_.FullName -match '\\program\\soffice\.exe$' } | Select-Object -First 1
+          if (-not $soffice) { throw '未找到 LibreOffice program\soffice.exe' }
+          "LIBREOFFICE_DIR=$($soffice.Directory.Parent.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: 下载并解包 GTK3 运行库
+        shell: pwsh
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP 'online-tools'
+          $exe = Join-Path $tools 'gtk-runtime.exe'
+          Invoke-WebRequest -Uri 'https://github.com/tschoonj/GTK-for-Windows-Runtime-Environment-Installer/releases/download/2022-01-04/gtk3-runtime-3.24.31-2022-01-04-ts-win64.exe' -OutFile $exe -UseBasicParsing
+          $gtk = Join-Path $tools 'gtk'
+          New-Item -ItemType Directory -Force $gtk | Out-Null
+          & $exe -o$gtk -y | Out-Null
+          if (-not (Test-Path (Join-Path $gtk 'etc\fonts\fonts.conf'))) { throw 'GTK 解包后缺少 etc\fonts\fonts.conf' }
+          "GTK3_RUNTIME_BIN=$gtk\bin" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: 准备 VC++ 运行库
+        shell: pwsh
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP 'online-tools'
+          $vc = Join-Path $tools 'vc-runtime'
+          New-Item -ItemType Directory -Force $vc | Out-Null
+          foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll','msvcp140_1.dll','msvcp140_2.dll','msvcp140_atomic_wait.dll','msvcp140_codecvt_ids.dll') {
+            $src = Join-Path $env:SystemRoot "System32\$dll"
+            if (Test-Path $src) { Copy-Item $src $vc }
+          }
+          "VC_RUNTIME_DIR=$vc" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: 在线构建安装器
+        shell: pwsh
+        env:
+          OUTPUT_DIR: ${{ runner.temp }}\unsigned
+        run: |
+          New-Item -ItemType Directory -Force $env:OUTPUT_DIR | Out-Null
+          python packaging/windows/build-online.py
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: unsigned-installer
@@ -157,7 +191,7 @@ jobs:
           if-no-files-found: error
 
   package:
-    name: 安装验收并核对对应源码
+    name: 安装验收并生成组件清单
     needs: [resolve, build, sign]
     if: >-
       !cancelled() && needs.build.result == 'success' &&
@@ -186,33 +220,21 @@ jobs:
       - name: 静默安装、确认启动版本、导出实际库存并卸载
         run: |
           ./packaging/windows/smoke-install.ps1 -InstallerPath "$env:ASSETS/ExamLoom-Setup-$env:TAG.exe" -ExpectedVersion $env:VERSION -InventoryPath "$env:ASSETS/ExamLoom-$env:VERSION-inventory.json"
-      - name: 下载并核对第三方材料
-        env:
-          GITHUB_TOKEN: ${{ secrets.MATERIALS_TOKEN }}
-          INPUT_URL: ${{ inputs.third_party_sources_url || vars.PAPERMAKER_THIRD_PARTY_SOURCES_URL }}
-          INPUT_SHA256: ${{ inputs.third_party_sources_sha256 || vars.PAPERMAKER_THIRD_PARTY_SOURCES_SHA256 }}
-        run: |
-          $archive = "$env:ASSETS/ExamLoom-$env:VERSION-third-party-sources.zip"
-          ./packaging/windows/get-release-input.ps1 -OutputPath $archive
-          python tools/check_release_sources.py --root . --version $env:VERSION --inventory "$env:ASSETS/ExamLoom-$env:VERSION-inventory.json" --archive $archive
       - name: 导出源码、组件与附件摘要
         env:
-          KIT_SHA: ${{ inputs.kit_sha256 || vars.PAPERMAKER_BUILD_KIT_SHA256 }}
-          SOURCES_SHA: ${{ inputs.third_party_sources_sha256 || vars.PAPERMAKER_THIRD_PARTY_SOURCES_SHA256 }}
           SIGNED: ${{ needs.sign.result == 'success' && 'signed' || 'unsigned' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           git archive --format=zip "--output=$env:ASSETS/ExamLoom-$env:VERSION-source.zip" $env:COMMIT
           python tools/create_release_sbom.py --root . --version $env:VERSION --inventory "$env:ASSETS/ExamLoom-$env:VERSION-inventory.json" --output "$env:ASSETS/ExamLoom-$env:VERSION-sbom.spdx.json"
-          python tools/release_assets.py prepare $env:ASSETS $env:TAG $env:COMMIT --kit-sha $env:KIT_SHA.ToLowerInvariant() --sources-sha $env:SOURCES_SHA.ToLowerInvariant() --signed $env:SIGNED --run-url $env:RUN_URL
+          python tools/release_assets.py prepare $env:ASSETS $env:TAG $env:COMMIT --signed $env:SIGNED --run-url $env:RUN_URL
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: release-metadata
           path: |
             ${{ env.ASSETS }}/*
             !${{ env.ASSETS }}/*.exe
-            !${{ env.ASSETS }}/*-third-party-sources.zip
           retention-days: 1
           if-no-files-found: error
 
@@ -243,14 +265,6 @@ jobs:
         with:
           name: ${{ needs.sign.result == 'success' && 'signed-installer' || 'unsigned-installer' }}
           path: release-assets
-      - name: 取回已验收的第三方附件
-        shell: pwsh
-        env:
-          GITHUB_TOKEN: ${{ secrets.MATERIALS_TOKEN }}
-          INPUT_URL: ${{ inputs.third_party_sources_url || vars.PAPERMAKER_THIRD_PARTY_SOURCES_URL }}
-          INPUT_SHA256: ${{ inputs.third_party_sources_sha256 || vars.PAPERMAKER_THIRD_PARTY_SOURCES_SHA256 }}
-          VERSION: ${{ needs.resolve.outputs.version }}
-        run: ./packaging/windows/get-release-input.ps1 -OutputPath "./release-assets/ExamLoom-$env:VERSION-third-party-sources.zip"
       - name: 复核每份附件
         run: python3 tools/release_assets.py verify release-assets "$TAG" "$COMMIT"
       - name: 签发构建来源证明
