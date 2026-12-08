@@ -27,7 +27,8 @@ def main() -> int:
 
     # [1/4] 前端：在线 npm
     print("[1/4] Frontend (npm ci online)", flush=True)
-    npm = shutil.which("npm.cmd") or shutil.which("npm") or "npm"`n    run([npm, "ci"], cwd=FRONTEND)
+    npm = shutil.which("npm.cmd") or shutil.which("npm") or "npm"
+    run([npm, "ci"], cwd=FRONTEND)
     run([npm, "run", "build"], cwd=FRONTEND)
 
     # [2/4] 后端：在线 pip + PyInstaller
