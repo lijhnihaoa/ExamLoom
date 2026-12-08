@@ -5,7 +5,7 @@
 
 #define AppName "ExamLoom"
 #define AppDisplayName "织卷 ExamLoom"
-#define AppVersion "1.2.0"
+#define AppVersion "1.2.1"
 #define AppExe "PaperSplitter.exe"
 #ifndef AppDist
   #define AppDist "..\..\backend\dist\PaperSplitter"
