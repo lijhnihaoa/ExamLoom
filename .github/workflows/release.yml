@@ -118,8 +118,11 @@ jobs:
           Invoke-WebRequest -Uri 'https://github.com/tschoonj/GTK-for-Windows-Runtime-Environment-Installer/releases/download/2022-01-04/gtk3-runtime-3.24.31-2022-01-04-ts-win64.exe' -OutFile $exe -UseBasicParsing
           $gtk = Join-Path $tools 'gtk'
           New-Item -ItemType Directory -Force $gtk | Out-Null
-          & $exe -o$gtk -y | Out-Null
-          if (-not (Test-Path (Join-Path $gtk 'etc\fonts\fonts.conf'))) { throw 'GTK 解包后缺少 etc\fonts\fonts.conf' }
+          $p = Start-Process -FilePath $exe -ArgumentList '/S', "/D=$gtk" -PassThru -WindowStyle Hidden
+          $deadline = (Get-Date).AddSeconds(180)
+          while ((Get-Date) -lt $deadline -and -not (Test-Path (Join-Path $gtk 'etc\fonts\fonts.conf'))) { Start-Sleep -Seconds 3 }
+          if (-not (Test-Path (Join-Path $gtk 'etc\fonts\fonts.conf'))) { throw 'GTK 解包超时，缺少 etc\fonts\fonts.conf' }
+          if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
           "GTK3_RUNTIME_BIN=$gtk\bin" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: 准备 VC++ 运行库
         shell: pwsh
