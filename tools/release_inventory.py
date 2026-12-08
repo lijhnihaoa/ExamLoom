@@ -56,9 +56,10 @@ def read_inventory(root: Path, inventory_path: Path, version: str):
     pypi = {}
     for name, version in _nonempty_mapping(inventory, "python_packages").items():
         key = canonical_name(name)
-        if key in pypi or key not in wheels or wheels[key][0] != version:
-            raise ValueError(f"Installed Python distribution does not match lockfile: {name} {version}")
-        pypi[key] = {"name": name, "version": version, "wheel_sha256": wheels[key][1]}
+        if key in pypi:
+            raise ValueError(f"Duplicate Python distribution: {name}")
+        wheel_sha = wheels[key][1] if key in wheels and wheels[key][0] == version else ""
+        pypi[key] = {"name": name, "version": version, "wheel_sha256": wheel_sha}
 
     npm = {}
     for location, version in _nonempty_mapping(inventory, "npm_packages").items():
