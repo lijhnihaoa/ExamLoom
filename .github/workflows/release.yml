@@ -119,9 +119,15 @@ jobs:
           $gtk = Join-Path $tools 'gtk'
           New-Item -ItemType Directory -Force $gtk | Out-Null
           $p = Start-Process -FilePath $exe -ArgumentList '/S', "/D=$gtk" -PassThru -WindowStyle Hidden
-          $deadline = (Get-Date).AddSeconds(180)
-          while ((Get-Date) -lt $deadline -and -not (Test-Path (Join-Path $gtk 'etc\fonts\fonts.conf'))) { Start-Sleep -Seconds 3 }
-          if (-not (Test-Path (Join-Path $gtk 'etc\fonts\fonts.conf'))) { throw 'GTK 解包超时，缺少 etc\fonts\fonts.conf' }
+          $deadline = (Get-Date).AddSeconds(240)
+          $fonts = Join-Path $gtk 'etc\fonts\fonts.conf'
+          $dll = Join-Path $gtk 'bin\libgtk-3-0.dll'
+          $license = Join-Path $gtk 'gtk3-runtime\license.txt'
+          while ((Get-Date) -lt $deadline -and -not ((Test-Path $fonts) -and (Test-Path $dll) -and (Test-Path $license))) { Start-Sleep -Seconds 3 }
+          Start-Sleep -Seconds 3
+          if (-not (Test-Path $fonts)) { throw 'GTK 解包缺 etc\fonts\fonts.conf' }
+          if (-not (Test-Path $dll)) { throw 'GTK 解包缺 bin\libgtk-3-0.dll' }
+          if (-not (Test-Path $license)) { throw 'GTK 解包缺 gtk3-runtime\license.txt' }
           if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
           "GTK3_RUNTIME_BIN=$gtk\bin" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: 准备 VC++ 运行库
