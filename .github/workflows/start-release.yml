@@ -43,7 +43,7 @@ jobs:
           git commit -m "chore: 发布 v${{ inputs.version }}"
           git push origin $branch
 
-      - name: 创建 PR 并开启自动合并
+      - name: 创建 PR
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
@@ -52,25 +52,27 @@ jobs:
           $branch = "release/v$v"
           $url = gh pr create --title "chore: 发布 v$v" --body "一键发版：版本号已同步到 $v。" --base main --head $branch
           $prNum = ($url -split '/')[-1]
-          gh pr merge $prNum --squash --delete-branch --auto
           "PR_NUM=$prNum" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-      - name: 等待合并并打 tag
+      - name: 等待 CI 并合并
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
-          $v = "${{ inputs.version }}"
           $prNum = $env:PR_NUM
-          $deadline = (Get-Date).AddMinutes(30)
-          $state = ''
+          $deadline = (Get-Date).AddMinutes(25)
+          $merged = $false
           while ((Get-Date) -lt $deadline) {
-            $state = gh pr view $prNum --json state -q .state
-            if ($state -eq 'MERGED') { break }
-            if ($state -eq 'CLOSED') { throw '版本 PR 被关闭（未合并），可能 CI 未通过' }
+            gh pr merge $prNum --squash --delete-branch 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { $merged = $true; break }
             Start-Sleep -Seconds 30
           }
-          if ($state -ne 'MERGED') { throw "等待合并超时（最后状态 $state）" }
+          if (-not $merged) { throw "等待 CI 通过并合并超时（PR #$prNum）" }
+
+      - name: 打 tag 并推送
+        shell: pwsh
+        run: |
+          $v = "${{ inputs.version }}"
           git fetch origin main
           git checkout main
           git reset --hard origin/main
