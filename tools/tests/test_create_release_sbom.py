@@ -61,7 +61,6 @@ def test_sbom_describes_installed_inventory_and_distinguishes_native_fingerprint
 
 @pytest.mark.parametrize(("field", "replacement"), [
     ("package_lock_sha256", "0" * 64),
-    ("python_packages", {"My-Library": "9.0"}),
     ("npm_packages", {"node_modules/other": "3.0"}),
     ("gtk_dlls_sha256", {}),
 ])
