@@ -24,8 +24,7 @@ def assets(tmp_path):
             archive.comment = COMMIT.encode()
     for name in extras:
         (folder / name).write_text("{}", encoding="utf-8")
-    source_sha = hashlib.sha256((folder / binaries[2]).read_bytes()).hexdigest()
-    hashes = prepare(folder, TAG, COMMIT, "b" * 64, source_sha, "unsigned", "test")
+    hashes = prepare(folder, TAG, COMMIT, "unsigned", "test")
     return folder, hashes
 
 
