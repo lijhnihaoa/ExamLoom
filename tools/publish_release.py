@@ -36,7 +36,7 @@ def release_notes(tag, commit, signed, changelog):
     changes = entry.group(1).strip() if entry else ""
     signature = "安装器已签署 Authenticode 签名。" if signed else "本版安装器未签署 Authenticode 签名。"
     return (f"{changes}\n\n下载 ExamLoom-Setup-{tag}.exe，可在 Windows 10/11 x64 离线安装。"
-            f"{signature}\n\n同页附安装器校验值、项目源码、第三方材料、组件清单和构建记录。"
+            f"{signature}\n\n同页附安装器校验值、项目源码、组件清单和构建记录。"
             f"\n\n<!-- ExamLoom release {tag} {commit} -->\n").lstrip()
 
 
