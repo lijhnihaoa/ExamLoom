@@ -1,4 +1,3 @@
-import hashlib
 import json
 from zipfile import ZipFile
 
@@ -6,7 +5,6 @@ import pytest
 
 from tools import publish_release
 from tools.release_assets import asset_names, prepare, verify
-from tools.unpack_release_kit import unpack
 
 TAG = "v1.2.0"
 COMMIT = "a" * 40
