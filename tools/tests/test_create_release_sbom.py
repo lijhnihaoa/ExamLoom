@@ -8,14 +8,8 @@ from tools.create_release_sbom import create_sbom
 
 
 def build_inputs(root: Path):
-    offline = root / "packaging/windows/offline"
     frontend = root / "frontend"
-    offline.mkdir(parents=True)
     frontend.mkdir()
-    (offline / "requirements-win-x64.lock").write_text(
-        "my_library==1.2 --hash=sha256:" + "a" * 64 + "\n"
-        "unused==1 --hash=sha256:" + "b" * 64 + "\n", encoding="utf-8"
-    )
     lock = frontend / "package-lock.json"
     lock.write_text(json.dumps({"packages": {
         "": {"name": "frontend", "version": "1.2.0"},

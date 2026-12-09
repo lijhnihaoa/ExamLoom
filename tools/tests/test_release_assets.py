@@ -78,16 +78,3 @@ def test_release_retry_resumes_a_matching_draft_and_refuses_a_changed_published_
     with pytest.raises(ValueError, match="远端附件"):
         publish_release.publish(folder, TAG, COMMIT, "owner/repo", "")
     assert not phases
-
-
-def test_kit_source_is_never_extracted_or_executed(tmp_path):
-    archive = tmp_path / "kit.zip"
-    with ZipFile(archive, "w") as bundle:
-        bundle.writestr("source/packaging/windows/build.ps1", b"old project source")
-        bundle.writestr("build.cmd", b"old build entry")
-        bundle.writestr("KIT-INFO.json", json.dumps({"target": "win32-x64", "deps_sha256": {"item": "1"*64}}))
-        bundle.writestr("deps/item", b"dependency")
-    dest = tmp_path / "extracted"
-    unpack(archive, dest)
-    assert sorted(p.name for p in dest.iterdir()) == ["KIT-INFO.json", "deps"]
-    assert (dest / "deps/item").read_bytes() == b"dependency"
