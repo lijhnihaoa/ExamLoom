@@ -1,6 +1,6 @@
 # PyInstaller spec —— 在 Windows 构建机上：
 #   cd backend && pyinstaller ../packaging/windows/PaperSplitter.spec
-# 构建入口 build.ps1 同时指定离线 GTK 目录、Python 环境和已构建的前端。
+# 由 packaging/windows/build-online.py 在 CI 中调用；需设置 GTK3_RUNTIME_BIN 并先构建前端。
 import os
 from pathlib import Path
 
