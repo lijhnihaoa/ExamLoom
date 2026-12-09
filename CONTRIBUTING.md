@@ -80,21 +80,11 @@ AI 辅助审核默认关闭。有 Copilot 评审权益的维护者可在适合�
 
 用户只需把 `ExamLoom-Setup-v版本号.exe` 拷到 Windows 10/11 x64 电脑上，双击即可离线安装。
 
-维护者可以在联网的 Windows x64 电脑上从源码构建这个安装程序。准备 Python 3.11 或以上、GTK for Windows 2022-01-04、LibreOffice Writer 26.2.4.2 x64 和 Microsoft VC++ 14.50.35719 x64 Minimum Runtime 的 `cab1.cab`。在仓库根目录运行下列命令，将示例中的路径替换为实际目录。首次构建时运行前三条准备脚本，以后依赖版本相同可直接运行 `build.ps1`。
-
-```powershell
-$deps = 'D:\ExamLoom-kit\deps'
-.\packaging\windows\offline\prepare-python.ps1 -DepsDir $deps
-.\packaging\windows\offline\prepare-node-inno.ps1 -DepsDir $deps
-py -3.11 packaging/windows/offline/prepare-native.py --deps $deps --gtk 'D:\upstream\GTK' --libreoffice 'D:\upstream\LibreOffice' --vc-cab 'D:\upstream\vcRuntimeMinimum_amd64\cab1.cab'
-.\packaging\windows\build.ps1 -DepsDir $deps -OutputDir .\packaging\windows\Output
-```
-
-在 `packaging/windows/Output/` 取得安装程序。公开发行时，在同一下载页提供安装包、SHA-256 校验值和所需的对应源码材料。[第三方声明](THIRD_PARTY_NOTICES.md)
+维护者无需准备依赖：安装包由 GitHub Actions 在 Windows x64 runner 上联网构建，pip 和 npm 直接安装依赖，Inno Setup、LibreOffice 与 GTK 运行库在构建时下载，VC++ 运行库取自带系统组件。构建脚本为 `packaging/windows/build-online.py`，本地复现方法见[发布设计](docs/design/release-and-distribution.md)。
 
 ## 发布 Windows 安装器
 
-首次发布时，在 Actions Variables 中填写构建依赖包及第三方源码材料的 HTTPS 地址和 SHA-256。准备好同一套依赖后，日常发布只需要合并改动、同步版本和推送 Tag。Windows 构建机由 GitHub 提供。[四项变量和首次配置](docs/design/release-and-distribution.md#初次配置和依赖更新)
+日常发布无需准备任何依赖包或变量。同步版本号、更新变更记录，经 PR 合并后推送 Tag 即可；也可以用「一键发版」工作流完成版本同步、PR、合并和 Tag 推送。
 
 例如发布 1.2.1，先运行 `packaging/windows/bump-version.ps1 1.2.1`，更新变更记录，经 PR 合并后在目标提交上运行：
 
@@ -103,4 +93,4 @@ git tag -a v1.2.1 -m "发布 1.2.1"
 git push origin refs/tags/v1.2.1
 ```
 
-工作流会从该 Tag 的提交构建安装器，在 Windows 上安装、启动和卸载，再核对各项附件、生成中文说明并发布。可向 `release-candidate/` 开头的分支推送候选提交，先在 GitHub 上验收。复用依赖、更换第三方材料、启用代码签名和重跑失败作业的方法见[发布设计](docs/design/release-and-distribution.md)。
+工作流会从该 Tag 的提交联网构建安装器，在 Windows 上安装、启动和卸载，生成组件清单与 SBOM、中文说明并发布。可向 `release-candidate/` 开头的分支推送候选提交，先在 GitHub 上验收。启用代码签名和重跑失败作业的方法见[发布设计](docs/design/release-and-distribution.md)。

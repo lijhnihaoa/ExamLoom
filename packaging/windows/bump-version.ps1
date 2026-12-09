@@ -52,4 +52,4 @@ Set-Version "frontend\package-lock.json" '("name":\s*"frontend",\s*"version":\s*
 # 4) Inno Setup 脚本：AppVersion 宏
 Set-Version "packaging\windows\installer.iss" '#define AppVersion "[\d.]+"' ('#define AppVersion "' + $Version + '"') 1
 
-Write-Host "== 完成。下一步：powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1 ==" -ForegroundColor Green
+Write-Host "== 完成。下一步：powershell -ExecutionPolicy Bypass -File 推送 Tag 触发 release 工作流，或运行一键发版 ==" -ForegroundColor Green

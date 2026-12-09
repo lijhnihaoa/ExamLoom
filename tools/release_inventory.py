@@ -8,8 +8,6 @@ import re
 from pathlib import Path
 
 SHA256 = re.compile(r"[0-9a-f]{64}")
-REQUIREMENT = re.compile(r"([\w.-]+)==(\S+)\s+--hash=sha256:([0-9a-f]{64})(?:\s+#.*)?")
-REVIEW_PATH = Path("packaging/windows/offline/source-review.json")
 
 
 def canonical_name(name: str) -> str:
@@ -38,28 +36,12 @@ def read_inventory(root: Path, inventory_path: Path, version: str):
     if npm_lock[""].get("version") != version:
         raise ValueError(f"Tag version {version} differs from the frontend lockfile")
 
-    lock = root / "packaging/windows/offline/requirements-win-x64.lock"
-    wheels = {}
-    for line in lock.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        match = REQUIREMENT.fullmatch(line)
-        if not match:
-            raise ValueError(f"Expected a pinned wheel and SHA-256 in {lock.name}: {line}")
-        name, version, sha = match.groups()
-        key = canonical_name(name)
-        if key in wheels:
-            raise ValueError(f"Duplicate Python pin: {name}")
-        wheels[key] = (version, sha)
-
     pypi = {}
     for name, version in _nonempty_mapping(inventory, "python_packages").items():
         key = canonical_name(name)
         if key in pypi:
             raise ValueError(f"Duplicate Python distribution: {name}")
-        wheel_sha = wheels[key][1] if key in wheels and wheels[key][0] == version else ""
-        pypi[key] = {"name": name, "version": version, "wheel_sha256": wheel_sha}
+        pypi[key] = {"name": name, "version": version, "wheel_sha256": ""}
 
     npm = {}
     for location, version in _nonempty_mapping(inventory, "npm_packages").items():
