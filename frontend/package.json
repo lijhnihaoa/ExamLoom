@@ -11,7 +11,7 @@
     "shot": "node scripts/shot.mjs"
   },
   "dependencies": {
-    "@vueuse/core": "^14.2.1",
+    "@vueuse/core": "^15.1.0",
     "axios": "^1.15.1",
     "katex": "^0.16.45",
     "pinia": "^3.0.4",
