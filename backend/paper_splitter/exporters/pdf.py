@@ -4,7 +4,11 @@ from html import escape
 from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
-from paper_splitter.exporters.docx import _lookup_answer
+from paper_splitter.exporters.docx import (
+    _lookup_answer,
+    _normalize_row_spans,
+    resolve_page_layout,
+)
 from paper_splitter.services.formula_preview import ensure_previews_for_paper
 from paper_splitter.services.image_sizing import (
     BLOCK_IMG_MAX_WIDTH_PCT,
@@ -101,10 +105,20 @@ def _render_table_html(meta: dict, formulas: list[dict]) -> str:
     cells = meta.get('cells') or []
     if not cells:
         return ''
+    raw_cell_spans = meta.get('cell_spans') if isinstance(meta.get('cell_spans'), list) else []
     rows_html = []
-    for row in cells:
-        cells_html = ''.join(f'<td>{_render_cell_html(str(c), formulas)}</td>' for c in row)
-        rows_html.append(f'<tr>{cells_html}</tr>')
+    for r_idx, row in enumerate(cells):
+        spans = _normalize_row_spans(
+            row, raw_cell_spans[r_idx] if r_idx < len(raw_cell_spans) else None
+        )
+        tds = []
+        for c, span in zip(row, spans):
+            content = _render_cell_html(str(c), formulas)
+            if span > 1:
+                tds.append(f'<td colspan="{span}">{content}</td>')
+            else:
+                tds.append(f'<td>{content}</td>')
+        rows_html.append(f'<tr>{"".join(tds)}</tr>')
     return '<table class="inline-tbl">' + ''.join(rows_html) + '</table>'
 
 
@@ -189,10 +203,14 @@ def _render_html(project: dict, rows: list[dict],
     )
     tpl = env.get_template("paper.html.j2")
     css_path = (TPL_DIR / "paper.css").as_uri()
+    page_w_mm, page_h_mm, margin_mm = resolve_page_layout(project)
     return tpl.render(
         project=project, rows=enriched, css_path=css_path,
         effective_mode=mode, answer_summary=summary,
         student_answer_lines=project.get("student_answer_lines") or 8,
+        page_w_mm=f"{page_w_mm:g}",
+        page_h_mm=f"{page_h_mm:g}",
+        margin_mm=f"{margin_mm:g}",
         sizing={
             'block_max_width_pct': BLOCK_IMG_MAX_WIDTH_PCT,
             'fx_img_h_em': INLINE_FORMULA_HEIGHT_EM,
@@ -211,7 +229,11 @@ def _block_image_parts(block: dict) -> list[dict]:
     out: list[dict] = []
     for idx, raw_path in enumerate(paths):
         resolved = _safe_media_path(raw_path)
-        if resolved is None:
+        if resolved is None or not resolved.exists():
+            continue
+        try:
+            uri = resolved.resolve().as_uri()
+        except (OSError, ValueError):
             continue
         meta = metas[idx] if idx < len(metas) and isinstance(metas[idx], dict) else {}
         try:
@@ -220,7 +242,7 @@ def _block_image_parts(block: dict) -> list[dict]:
             pct = BLOCK_IMG_MAX_WIDTH_PCT
         out.append({
             "path": str(resolved),
-            "uri": resolved.resolve().as_uri(),
+            "uri": uri,
             "display_width_pct": pct,
         })
     return out

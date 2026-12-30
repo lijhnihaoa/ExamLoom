@@ -8,11 +8,13 @@
     <span class="src">（{{ item.block.source_label }}）</span>
   {% endif %}
   {% if item.block.type == 'image' and item.block_image_parts %}
-    <img
-      src="{{ item.block_image_parts[0].uri }}"
-      style="max-width: {{ item.block_image_parts[0].display_width_pct }}%"
-      alt="block"
-    >
+    {% for img in item.block_image_parts %}
+      <img
+        src="{{ img.uri }}"
+        style="max-width: {{ img.display_width_pct }}%"
+        alt="block"
+      >
+    {% endfor %}
   {% else %}
     <div class="body">{{ item.content_html }}</div>
     {% if item.block_image_parts %}

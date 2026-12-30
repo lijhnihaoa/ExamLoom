@@ -5,6 +5,7 @@
   <title>{{ project.name }}</title>
   <link rel="stylesheet" href="{{ css_path }}">
   <style>
+    @page { size: {{ page_w_mm }}mm {{ page_h_mm }}mm; margin: {{ margin_mm }}mm; }
     .fx-img    { height: {{ sizing.fx_img_h_em }}em; }
     .fx-inline { height: {{ sizing.fx_inline_h_em }}em; }
     .block-img { max-width: {{ sizing.block_max_width_pct }}%; }

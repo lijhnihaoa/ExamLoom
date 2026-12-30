@@ -47,3 +47,81 @@ def test_section_margins_are_20mm():
     for m in (section.top_margin, section.bottom_margin,
               section.left_margin, section.right_margin):
         assert abs(m.mm - 20.0) < 0.1
+
+
+def test_docx_respects_paper_size_and_margin_preset():
+    """A3 + narrow 应精确设置 DOCX 页面宽高 (297x420mm) 与四边边距 (12.7mm)。"""
+    project = {
+        "name": "p",
+        "answer_display_mode": "per_question",
+        "paper_size": "A3",
+        "margin_preset": "narrow",
+    }
+    blob = render_docx(project, [], effective_mode="per_question", answer_groups=[])
+    doc = Document(BytesIO(blob))
+    section = doc.sections[0]
+    assert abs(section.page_width.mm - 297.0) < 0.2
+    assert abs(section.page_height.mm - 420.0) < 0.2
+    for m in (section.top_margin, section.bottom_margin,
+              section.left_margin, section.right_margin):
+        assert abs(m.mm - 12.7) < 0.1
+
+
+def test_docx_supports_case_insensitive_paper_and_chinese_margin():
+    project = {
+        "name": "p",
+        "answer_display_mode": "per_question",
+        "paper_size": "letter",
+        "margin_preset": "宽",
+    }
+    blob = render_docx(project, [], effective_mode="per_question", answer_groups=[])
+    doc = Document(BytesIO(blob))
+    section = doc.sections[0]
+    assert abs(section.page_width.mm - 215.9) < 0.2
+    assert abs(section.page_height.mm - 279.4) < 0.2
+    assert abs(section.top_margin.mm - 25.4) < 0.1
+
+
+def test_docx_unknown_layout_falls_back_to_a4_and_20mm():
+    project = {
+        "name": "p",
+        "answer_display_mode": "per_question",
+        "paper_size": "UNKNOWN",
+        "margin_preset": "bogus",
+    }
+    blob = render_docx(project, [], effective_mode="per_question", answer_groups=[])
+    doc = Document(BytesIO(blob))
+    section = doc.sections[0]
+    assert abs(section.page_width.mm - 210.0) < 0.2
+    assert abs(section.page_height.mm - 297.0) < 0.2
+    assert abs(section.top_margin.mm - 20.0) < 0.1
+
+
+def test_pdf_html_respects_paper_size_and_margin_preset():
+    """PDF HTML 的 @page 规则应精确反映 A3 (297mm 420mm) 与 narrow (12.7mm)。"""
+    from paper_splitter.exporters.pdf import _render_html
+
+    project = {
+        "name": "p",
+        "answer_display_mode": "per_question",
+        "paper_size": "A3",
+        "margin_preset": "narrow",
+    }
+    html = _render_html(project, [], effective_mode="per_question", answer_groups=[])
+    assert "@page" in html
+    assert "size: 297mm 420mm;" in html
+    assert "margin: 12.7mm;" in html
+
+
+def test_pdf_html_unknown_layout_falls_back_to_a4_and_20mm():
+    from paper_splitter.exporters.pdf import _render_html
+
+    project = {
+        "name": "p",
+        "answer_display_mode": "per_question",
+        "paper_size": "INVALID",
+        "margin_preset": "invalid",
+    }
+    html = _render_html(project, [], effective_mode="per_question", answer_groups=[])
+    assert "size: 210mm 297mm;" in html
+    assert "margin: 20mm;" in html

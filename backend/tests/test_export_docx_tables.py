@@ -89,3 +89,74 @@ def test_table_cell_formula_placeholder_renders():
     assert t.rows[0].cells[1].text == "（B）X"
     assert t.rows[1].cells[0].text == "（C）Y"
     assert t.rows[1].cells[1].text == "（D）Z"
+
+
+def test_table_horizontal_merge_docx_gridspan():
+    """cell_spans: [[3], [1, 1, 1]] 导出 DOCX 时应生成 w:gridSpan val='3'。"""
+    from docx.oxml.ns import qn
+
+    tables = json.dumps([{
+        "placeholder": "⟦T1⟧",
+        "rows": 2,
+        "cols": 3,
+        "cells": [["合并表头"], ["A", "B", "C"]],
+        "cell_spans": [[3], [1, 1, 1]],
+    }], ensure_ascii=False)
+    rows = [_row("⟦T1⟧", tables_json=tables)]
+    body = render_docx({"name": "测试", "answer_display_mode": "per_question"}, rows)
+
+    doc = Document(BytesIO(body))
+    tbl = doc.tables[0]
+    first_tr = tbl._tbl.findall(qn("w:tr"))[0]
+    first_tcs = first_tr.findall(qn("w:tc"))
+    assert len(first_tcs) == 1
+    grid_span = first_tcs[0].find(f".//{qn('w:gridSpan')}")
+    assert grid_span is not None
+    assert grid_span.get(qn("w:val")) == "3"
+    assert tbl.rows[0].cells[0].text == "合并表头"
+    assert [tbl.rows[1].cells[i].text for i in range(3)] == ["A", "B", "C"]
+
+
+def test_table_horizontal_merge_mid_row_no_column_shift_docx():
+    """中间列合并时，后续单元格应按逻辑列游标落在正确物理列。"""
+    from docx.oxml.ns import qn
+
+    tables = json.dumps([{
+        "placeholder": "⟦T1⟧",
+        "rows": 2,
+        "cols": 4,
+        "cells": [["类型", "合并项", "末项"], ["项目", "A", "B", "C"]],
+        "cell_spans": [[1, 2, 1], [1, 1, 1, 1]],
+    }], ensure_ascii=False)
+    rows = [_row("⟦T1⟧", tables_json=tables)]
+    body = render_docx({"name": "测试", "answer_display_mode": "per_question"}, rows)
+
+    doc = Document(BytesIO(body))
+    tbl = doc.tables[0]
+    first_tr = tbl._tbl.findall(qn("w:tr"))[0]
+    first_tcs = first_tr.findall(qn("w:tc"))
+    assert len(first_tcs) == 3
+    mid_span = first_tcs[1].find(f".//{qn('w:gridSpan')}")
+    assert mid_span is not None
+    assert mid_span.get(qn("w:val")) == "2"
+    assert tbl.rows[0].cells[0].text == "类型"
+    assert tbl.rows[0].cells[1].text == "合并项"
+    assert tbl.rows[0].cells[3].text == "末项"
+    assert [tbl.rows[1].cells[i].text for i in range(4)] == ["项目", "A", "B", "C"]
+
+
+def test_table_horizontal_merge_pdf_colspan():
+    """cell_spans 导出 PDF HTML 时应输出对应 colspan 属性。"""
+    from paper_splitter.exporters.pdf import _render_html
+
+    tables = json.dumps([{
+        "placeholder": "⟦T1⟧",
+        "rows": 2,
+        "cols": 3,
+        "cells": [["合并表头"], ["A", "B", "C"]],
+        "cell_spans": [[3], [1, 1, 1]],
+    }], ensure_ascii=False)
+    rows = [_row("⟦T1⟧", tables_json=tables)]
+    html = _render_html({"name": "测试"}, rows, effective_mode="per_question")
+    assert '<td colspan="3">合并表头</td>' in html
+    assert "<td>A</td><td>B</td><td>C</td>" in html

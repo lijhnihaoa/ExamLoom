@@ -128,12 +128,62 @@ def _write_answer_line(doc, item: dict, block_formulas: list[dict], counter) -> 
 _CT_OLE_BIN = 'application/vnd.openxmlformats-officedocument.oleObject'
 _CT_WMF = 'image/x-wmf'
 
+# 统一纸张尺寸与页边距预设（mm），供 DOCX 与 PDF 导出共用。
+PAPER_SIZES_MM: dict[str, tuple[float, float]] = {
+    "A4": (210.0, 297.0),
+    "A3": (297.0, 420.0),
+    "B5": (176.0, 250.0),
+    "B4": (250.0, 353.0),
+    "Letter": (215.9, 279.4),
+}
+_PAPER_SIZES_LOOKUP: dict[str, tuple[float, float]] = {
+    k.lower(): v for k, v in PAPER_SIZES_MM.items()
+}
 
-def _apply_default_style(doc) -> None:
-    """统一字体 / 字号 / 页边距,让排版与组卷区行宽接近、跟 PDF 对齐。
+MARGIN_PRESETS_MM: dict[str, float] = {
+    "narrow": 12.7,
+    "紧凑": 12.7,
+    "normal": 20.0,
+    "标准": 20.0,
+    "wide": 25.4,
+    "宽": 25.4,
+}
+_MARGIN_PRESETS_LOOKUP: dict[str, float] = {
+    k.lower(): v for k, v in MARGIN_PRESETS_MM.items()
+}
+
+_REL_ATTRS = (qn('r:id'), qn('r:embed'), qn('r:link'))
+
+
+def resolve_page_layout(project: dict | None) -> tuple[float, float, float]:
+    """根据 project 解析 (page_w_mm, page_h_mm, margin_mm)，未知值回退 A4 / 20mm。"""
+    proj = project or {}
+    raw_size = str(proj.get("paper_size") or "").strip().lower()
+    page_w_mm, page_h_mm = _PAPER_SIZES_LOOKUP.get(raw_size, PAPER_SIZES_MM["A4"])
+    raw_margin = str(proj.get("margin_preset") or "").strip().lower()
+    margin_mm = _MARGIN_PRESETS_LOOKUP.get(raw_margin, 20.0)
+    return page_w_mm, page_h_mm, margin_mm
+
+
+def _normalize_row_spans(row: list, raw_spans: list | None) -> list[int]:
+    """将某行 cell_spans 归一化为与 row 等长的正整数列表。"""
+    spans: list[int] = []
+    for idx in range(len(row)):
+        val = raw_spans[idx] if isinstance(raw_spans, list) and idx < len(raw_spans) else 1
+        try:
+            span = max(1, int(val))
+        except (TypeError, ValueError):
+            span = 1
+        spans.append(span)
+    return spans
+
+
+def _apply_default_style(doc, project: dict | None = None) -> None:
+    """统一字体 / 字号 / 纸张尺寸 / 页边距,让排版与组卷区行宽接近、跟 PDF 对齐。
 
     - 西文 Calibri / 中文 宋体 / 字号 10.5pt（五号）
-    - 四边页边距 20mm,与 PDF (paper.css @page) 一致
+    - 纸张与四边页边距读取 project["paper_size"] / project["margin_preset"],
+      未知值回退 A4 (210×297mm) 与 20mm
     """
     style = doc.styles["Normal"]
     style.font.name = "Calibri"
@@ -145,11 +195,14 @@ def _apply_default_style(doc) -> None:
         rpr.append(rfonts)
     rfonts.set(qn("w:eastAsia"), "宋体")
 
+    page_w_mm, page_h_mm, margin_mm = resolve_page_layout(project)
     for section in doc.sections:
-        section.top_margin = Mm(20)
-        section.bottom_margin = Mm(20)
-        section.left_margin = Mm(20)
-        section.right_margin = Mm(20)
+        section.page_width = Mm(page_w_mm)
+        section.page_height = Mm(page_h_mm)
+        section.top_margin = Mm(margin_mm)
+        section.bottom_margin = Mm(margin_mm)
+        section.left_margin = Mm(margin_mm)
+        section.right_margin = Mm(margin_mm)
 
 
 def render_docx(project: dict, rows: list[dict],
@@ -171,7 +224,7 @@ def _render_docx_inner(project: dict, rows: list[dict],
                        effective_mode: str | None,
                        answer_groups: list[dict] | None) -> bytes:
     doc = Document()
-    _apply_default_style(doc)
+    _apply_default_style(doc, project)
     counter = count(1)
     mode = effective_mode or project.get("answer_display_mode", "per_question")
     answer_groups = answer_groups or []
@@ -191,9 +244,21 @@ def _render_docx_inner(project: dict, rows: list[dict],
         if matched:
             p = doc.add_paragraph()
             p.add_run("选择/填空答案：").bold = True
-            parts = [f"{r['display_number']}. {(ans.get('content_text') or '')}"
-                     for r, ans in matched]
-            p.add_run("   ".join(parts))
+            cur_p = p
+            for idx, (r, ans) in enumerate(matched):
+                prefix = f"{r['display_number']}. "
+                if idx > 0:
+                    prefix = "   " + prefix
+                cur_p.add_run(prefix)
+                cur_p = _render_text_with_placeholders(
+                    cur_p,
+                    ans.get("content_text") or "",
+                    ans.get("_block_formulas") or [],
+                    [],
+                    doc,
+                    counter,
+                    expand_tables=False,
+                )
     elif mode == "hidden":
         # 收集 answer_items.num, 用于判断哪些 question 是大题
         ag_for_check = [
@@ -344,40 +409,98 @@ def _insert_formula(paragraph, meta: dict, doc, counter) -> None:
     ):
         raise ValueError("Formula XML contains unsafe DOCTYPE or entity reference")
 
+    # 先校验媒体文件是否齐全，避免写入悬空旧 r:id 或在包内残留孤儿 part
+    media_list = meta.get('media') or []
+    expected_rids: set[str] = set()
+    resolved_media: list[tuple[dict, Path]] = []
+    missing_media = False
+    for media in media_list:
+        rid = media.get('rid')
+        if rid:
+            expected_rids.add(rid)
+        path = _safe_media_path(media.get('path'))
+        if not rid or path is None or not path.exists():
+            missing_media = True
+            continue
+        resolved_media.append((media, path))
+
+    referenced_rids: set[str] = set()
+    for n in elem.iter():
+        for attr in _REL_ATTRS:
+            val = n.get(attr)
+            if val:
+                referenced_rids.add(val)
+
+    elem_q = etree.QName(elem)
+    is_omml = elem_q.localname in ('oMath', 'oMathPara')
+
+    if not is_omml and (missing_media or (referenced_rids - expected_rids)):
+        if meta.get('mathml'):
+            try:
+                omath = mathml_to_omml(meta['mathml'])
+            except Exception as e:  # noqa: BLE001
+                print(f"[exporter] fallback mathml_to_omml failed: {e}", file=sys.stderr)
+                omath = None
+            if omath is not None:
+                paragraph._p.append(omath)
+                return
+        paragraph.add_run('[公式]')
+        return
+
     # 旧 rId → 新 rId
     rid_map: dict[str, str] = {}
-    for media in meta.get('media', []):
-        path = _safe_media_path(media.get('path'))
-        if path is None or not path.exists():
-            continue
+    for media, path in resolved_media:
         new_rid = _add_part(doc.part, media['role'], path.read_bytes(), next(counter))
         rid_map[media['rid']] = new_rid
 
     if rid_map:
         for n in elem.iter():
-            for attr in (qn('r:id'), qn('r:embed')):
+            for attr in _REL_ATTRS:
                 old = n.get(attr)
                 if old in rid_map:
                     n.set(attr, rid_map[old])
 
-    # OMML 公式可以直接插到段落；OLE 需要包在 <w:r> 里
-    elem_q = etree.QName(elem)
-    if elem_q.localname in ('oMath', 'oMathPara'):
+    # OMML 公式可以直接插到段落；OLE 需要包在 <w:r> 里并去重 shape/OLE ID
+    if is_omml:
         paragraph._p.append(elem)
     else:
+        shape_id_map: dict[str, str] = {}
+        for n in elem.iter():
+            local = etree.QName(n).localname if isinstance(n.tag, str) else ""
+            if local == 'shape':
+                old_id = n.get('id')
+                if old_id:
+                    new_id = f"_ps_shape_{next(counter)}"
+                    shape_id_map[old_id] = new_id
+                    n.set('id', new_id)
+        for n in elem.iter():
+            local = etree.QName(n).localname if isinstance(n.tag, str) else ""
+            if local == 'OLEObject':
+                shape_ref = n.get('ShapeID')
+                if shape_ref in shape_id_map:
+                    n.set('ShapeID', shape_id_map[shape_ref])
+                if n.get('ObjectID') is not None:
+                    n.set('ObjectID', f"_ps_ole_{next(counter)}")
         new_r = etree.SubElement(paragraph._p, qn('w:r'))
         new_r.append(elem)
 
 
 def _insert_table(paragraph, meta: dict, doc, counter,
                   block_formulas: list[dict]) -> None:
-    """按 meta['cells'] 重建表格,cell 内 ⟦F⟧ 占位符走 _insert_formula
-    重新挂新 docx 的 rId(直接复用原 <w:tbl> XML 会让 OLE/image rId
+    """按 meta['cells'] 与 meta['cell_spans'] 重建表格,cell 内 ⟦F⟧ 占位符走
+    _insert_formula 重新挂新 docx 的 rId(直接复用原 <w:tbl> XML 会让 OLE/image rId
     指向不存在的 relationship,选项 cell 显示为空或乱码)。"""
     cells_2d = meta.get('cells') or []
     rows_n = len(cells_2d)
-    cols_n = max((len(r) for r in cells_2d), default=0)
-    if rows_n == 0 or cols_n == 0:
+    if rows_n == 0:
+        return
+    raw_cell_spans = meta.get('cell_spans') if isinstance(meta.get('cell_spans'), list) else []
+    spans_2d = [
+        _normalize_row_spans(row, raw_cell_spans[r_idx] if r_idx < len(raw_cell_spans) else None)
+        for r_idx, row in enumerate(cells_2d)
+    ]
+    cols_n = max((sum(sp) for sp in spans_2d), default=0)
+    if cols_n == 0:
         return
     tbl = doc.add_table(rows=rows_n, cols=cols_n)
     try:
@@ -391,13 +514,22 @@ def _insert_table(paragraph, meta: dict, doc, counter,
         parent.remove(tbl_elem)
     paragraph._p.addnext(tbl_elem)
     for r_idx, row in enumerate(cells_2d):
+        row_spans = spans_2d[r_idx]
+        col_cursor = 0
         for c_idx, cell_text in enumerate(row):
-            cell = tbl.rows[r_idx].cells[c_idx]
+            if col_cursor >= cols_n:
+                break
+            span = row_spans[c_idx]
+            end_col = min(col_cursor + span - 1, cols_n - 1)
+            cell = tbl.rows[r_idx].cells[col_cursor]
+            if end_col > col_cursor:
+                cell = cell.merge(tbl.rows[r_idx].cells[end_col])
             cell_p = cell.paragraphs[0]
             _render_text_with_placeholders(
                 cell_p, str(cell_text), block_formulas, [], doc, counter,
                 expand_tables=False,
             )
+            col_cursor += span
 
 
 def _write_student_blank(doc, lines: int) -> None:
