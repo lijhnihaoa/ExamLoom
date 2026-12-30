@@ -1,7 +1,7 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ArchiveView from '../ArchiveView.vue'
 import { papersApi } from '../../api/papers'
 import { projectsApi } from '../../api/projects'
@@ -37,10 +37,23 @@ async function mountAt(tab?: string) {
 
 describe('ArchiveView', () => {
   beforeEach(() => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => { store.set(k, String(v)) },
+      removeItem: (k: string) => { store.delete(k) },
+      clear: () => { store.clear() },
+      key: (i: number) => [...store.keys()][i] ?? null,
+      get length() { return store.size },
+    })
     setActivePinia(createPinia())
     vi.clearAllMocks()
     vi.mocked(papersApi.list).mockResolvedValue([paper('A')] as never)
     vi.mocked(projectsApi.list).mockResolvedValue([project('B')] as never)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
   })
 
   it('默认进试卷页签,拉已归档试卷', async () => {
@@ -64,10 +77,24 @@ describe('ArchiveView', () => {
   })
 
   it('组卷页签点导出调用 downloadExport', async () => {
+    localStorage.removeItem('hideAnswers:B')
     vi.mocked(projectsApi.downloadExport).mockResolvedValue()
     const { wrapper } = await mountAt('projects')
     await wrapper.find('.al-export').trigger('click')
     expect(projectsApi.downloadExport).toHaveBeenCalledWith('B', '组卷B', 'pdf')
+  })
+
+  it('归档组卷导出遵循 hideAnswers 学生版设置并支持导出 Word', async () => {
+    localStorage.setItem('hideAnswers:B', '1')
+    vi.mocked(projectsApi.downloadExport).mockResolvedValue()
+    const { wrapper } = await mountAt('projects')
+
+    await wrapper.find('.al-export').trigger('click')
+    expect(projectsApi.downloadExport).toHaveBeenCalledWith('B', '组卷B', 'pdf', true)
+
+    await wrapper.find('.al-export-docx').trigger('click')
+    expect(projectsApi.downloadExport).toHaveBeenCalledWith('B', '组卷B', 'docx', true)
+    localStorage.removeItem('hideAnswers:B')
   })
 
   it('点恢复调用 setArchived(false) 并移出列表', async () => {

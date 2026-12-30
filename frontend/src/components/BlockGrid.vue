@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch, nextTick } from 'vue'
+import { computed, ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { VueDraggableNext } from 'vue-draggable-next'
 import { usePapers } from '../stores/papers'
 import { useProjects } from '../stores/projects'
 import { papersApi, type Block } from '../api/papers'
+import { onEsc, offEsc } from '../utils/escBus'
 import FormulaImg from './FormulaImg.vue'
 import PasteQuestionDialog from './PasteQuestionDialog.vue'
 import InlineError from './InlineError.vue'
@@ -131,8 +132,30 @@ const realCount = computed(() =>
 function addToCanvas(blockId: string) {
   const b = filtered.value.find(x => x.id === blockId)
   if (!b || b.type === 'section_header') return
+  if (!projects.currentId) {
+    errorMsg.value = '请先在顶栏选择或新建一个组卷'
+    return
+  }
   const withAnswer = !!projects.current?.drag_with_answer
   projects.addBlock(blockId, withAnswer)
+}
+
+async function deleteFailedPaper() {
+  const p = selectedPaper.value
+  if (!p) return
+  if (!confirm(`确认删除解析失败的试卷「${p.filename}」？`)) return
+  try {
+    await store.remove(p.id)
+    if (projects.currentId) {
+      try {
+        await projects.reloadCurrentBlocks()
+      } catch {
+        // 刷新画布失败不阻塞删除结果
+      }
+    }
+  } catch (e: any) {
+    errorMsg.value = `删除失败：${e?.message || e}`
+  }
 }
 
 const errorMsg = ref<string | null>(null)
@@ -186,6 +209,14 @@ watch([() => store.selectedId, () => store.region], () => {
   selectMode.value = false
   selectedIds.value = new Set()
 })
+
+onMounted(() => onEsc('block-grid-select', () => {
+  if (!selectMode.value) return false
+  selectMode.value = false
+  selectedIds.value = new Set()
+  return true
+}))
+onUnmounted(() => offEsc('block-grid-select'))
 
 async function deleteScratchBlock(blockId: string) {
   if (!confirm('删除这道散题？引用了它的组卷画布内容会一并消失。')) return
@@ -307,6 +338,7 @@ function cloneToPending(b: Block) {
       <div class="bg-empty-icon">⚠</div>
       <div class="bg-empty-msg err">解析失败</div>
       <div class="bg-empty-sub">{{ selectedPaper?.error_message || '未知错误' }}</div>
+      <button class="bg-fail-del" @click="deleteFailedPaper">删除此试卷</button>
     </div>
   </div>
 
@@ -856,7 +888,8 @@ function cloneToPending(b: Block) {
   line-height: 1;
   padding: 0;
 }
-.q-card.scratch:hover .qc-del {
+.q-card.scratch:hover .qc-del,
+.q-card.scratch:focus-within .qc-del {
   display: flex;
 }
 .qc-del:hover {
@@ -947,7 +980,21 @@ function cloneToPending(b: Block) {
 .bg-empty-sub {
   font-size: var(--text-sm);
   margin-top: 6px;
-  color: var(--color-gray-300);
+  color: var(--color-gray-400);
+}
+.bg-fail-del {
+  margin-top: 14px;
+  padding: 6px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-red-border);
+  background: var(--color-white);
+  color: var(--color-red-fg);
+  font-size: var(--text-base);
+  font-weight: 500;
+  cursor: pointer;
+}
+.bg-fail-del:hover {
+  background: var(--color-red-bg);
 }
 .empty-inline {
   padding: 20px;

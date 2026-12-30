@@ -42,10 +42,13 @@ function onResizerUp() {
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     if (fireEsc()) e.preventDefault()
-  } else if (e.key === '/' && !(e.target as HTMLElement)?.closest('input, textarea')) {
+  } else if (
+    e.key === '/' &&
+    !(e.target as HTMLElement)?.closest('input, textarea, [contenteditable="true"], [contenteditable=""]')
+  ) {
     e.preventDefault()
     const sel = leftCollapsed.value
-      ? '.bg-search input'           // BlockGrid 搜索框
+      ? '.search-input'              // BlockGrid 搜索框
       : '.pl-search input'           // PaperList 搜索框
     document.querySelector<HTMLInputElement>(sel)?.focus()
   }

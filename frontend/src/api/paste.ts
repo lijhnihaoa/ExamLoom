@@ -61,6 +61,11 @@ export const pasteApi = {
 
   tmpImageUrl: (relPath: string): string => {
     const base = api.defaults.baseURL || ''
-    return `${base}/media/${relPath}`
+    const encoded = relPath
+      .replace(/\\/g, '/')
+      .split('/')
+      .map(seg => encodeURIComponent(seg))
+      .join('/')
+    return `${base}/media/${encoded}`
   },
 }

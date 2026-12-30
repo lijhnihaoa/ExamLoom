@@ -99,9 +99,19 @@ async function restore(id: string) {
   }
 }
 
-async function exportItem(item: Project) {
+async function exportItem(item: Project, format: 'pdf' | 'docx' = 'pdf') {
   try {
-    await projectsApi.downloadExport(item.id, item.name, 'pdf')
+    let hideAnswers = false
+    try {
+      hideAnswers = localStorage.getItem(`hideAnswers:${item.id}`) === '1'
+    } catch {
+      hideAnswers = false
+    }
+    if (hideAnswers) {
+      await projectsApi.downloadExport(item.id, item.name, format, true)
+    } else {
+      await projectsApi.downloadExport(item.id, item.name, format)
+    }
   } catch (e) {
     errorMsg.value = `导出「${item.name}」失败：${e instanceof Error ? e.message : String(e)}`
   }
@@ -149,7 +159,8 @@ onMounted(loadActive)
       <ArchiveList
         :groups="groups" :loading="loading" :select-mode="selectMode"
         :selected-ids="selectedIds" :label-of="labelOf" :show-export="showExport"
-        @restore="restore" @export="exportItem" @toggle="toggleSelect" />
+        @restore="restore" @export="exportItem($event, 'pdf')"
+        @export-docx="exportItem($event, 'docx')" @toggle="toggleSelect" />
     </div>
 
     <footer class="av-foot">

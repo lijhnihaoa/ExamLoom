@@ -1,13 +1,32 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { pasteApi, type PreviewResult } from '../api/paste'
 import { onEsc, offEsc } from '../utils/escBus'
 import PasteQuestionPreview from './PasteQuestionPreview.vue'
 
 const emit = defineEmits<{ close: []; done: [] }>()
 
-onMounted(() => onEsc('paste-dialog', () => emit('close')))
-onUnmounted(() => offEsc('paste-dialog'))
+let unmounted = false
+let confirmed = false
+let cancelledPreviewId: string | null = null
+
+function cancelPreviewOnce(previewId: string) {
+  if (cancelledPreviewId === previewId) return
+  cancelledPreviewId = previewId
+  pasteApi.cancelPreview(previewId).catch(() => {})
+}
+
+onMounted(() => onEsc('paste-dialog', () => {
+  onClose()
+  return true
+}))
+onUnmounted(() => {
+  unmounted = true
+  offEsc('paste-dialog')
+  if (!confirmed && previewResult.value) {
+    cancelPreviewOnce(previewResult.value.preview_id)
+  }
+})
 
 type Step = 'paste' | 'preview'
 const step = ref<Step>('paste')
@@ -21,6 +40,26 @@ const loading = ref(false)
 const previewResult = ref<PreviewResult | null>(null)
 const errorMessage = ref<string | null>(null)
 
+const rawTextForPreview = computed(() => {
+  if (pastedText.value) return pastedText.value
+  if (pastedHtml.value && typeof DOMParser !== 'undefined') {
+    const doc = new DOMParser().parseFromString(pastedHtml.value, 'text/html')
+    return (doc.body.textContent || '').trim()
+  }
+  return ''
+})
+
+function updateHasContent() {
+  hasContent.value = !!(pastedHtml.value || (pastedText.value && pastedText.value.trim()) || pastedImages.value.length)
+}
+
+function onTextInput(e: Event) {
+  const val = (e.target as HTMLTextAreaElement).value
+  pastedText.value = val || null
+  pastedHtml.value = null
+  updateHasContent()
+}
+
 function onPaste(e: ClipboardEvent) {
   e.preventDefault()
   const dt = e.clipboardData
@@ -31,7 +70,25 @@ function onPaste(e: ClipboardEvent) {
   for (let i = 0; i < dt.files.length; i++) {
     pastedImages.value.push(dt.files[i])
   }
-  hasContent.value = !!(pastedHtml.value || pastedText.value || pastedImages.value.length)
+  updateHasContent()
+}
+
+function onDrop(e: DragEvent) {
+  const dt = e.dataTransfer
+  if (!dt) return
+  const imgFiles: File[] = []
+  for (let i = 0; i < dt.files.length; i++) {
+    const f = dt.files[i]
+    if (f.type.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp)$/i.test(f.name)) {
+      imgFiles.push(f)
+    }
+  }
+  const text = dt.getData('text/plain') || null
+  const html = dt.getData('text/html') || null
+  if (text !== null) pastedText.value = text
+  if (html !== null) pastedHtml.value = html
+  if (imgFiles.length) pastedImages.value = imgFiles
+  updateHasContent()
 }
 
 async function onDocxFile(e: Event) {
@@ -41,10 +98,16 @@ async function onDocxFile(e: Event) {
   loading.value = true
   errorMessage.value = null
   try {
-    previewResult.value = await pasteApi.previewFromDocx(file)
+    const res = await pasteApi.previewFromDocx(file)
+    if (unmounted) {
+      cancelPreviewOnce(res.preview_id)
+      return
+    }
+    cancelledPreviewId = null
+    previewResult.value = res
     step.value = 'preview'
   } catch (err: any) {
-    errorMessage.value = err?.message || '上传失败'
+    if (!unmounted) errorMessage.value = err?.message || '上传失败'
   } finally {
     loading.value = false
     input.value = ''
@@ -56,27 +119,39 @@ async function onNext() {
   loading.value = true
   errorMessage.value = null
   try {
-    previewResult.value = await pasteApi.previewFromClipboard(
+    const res = await pasteApi.previewFromClipboard(
       pastedHtml.value, pastedText.value, pastedImages.value,
     )
+    if (unmounted) {
+      cancelPreviewOnce(res.preview_id)
+      return
+    }
+    cancelledPreviewId = null
+    previewResult.value = res
     step.value = 'preview'
   } catch (err: any) {
-    errorMessage.value = err?.message || '加工失败'
+    if (!unmounted) errorMessage.value = err?.message || '加工失败'
   } finally {
     loading.value = false
   }
 }
 
-async function onClose() {
-  if (previewResult.value) {
-    pasteApi.cancelPreview(previewResult.value.preview_id).catch(() => {})
+function onClose() {
+  if (!confirmed && previewResult.value) {
+    cancelPreviewOnce(previewResult.value.preview_id)
   }
   emit('close')
 }
 
+function onDone() {
+  confirmed = true
+  previewResult.value = null
+  emit('done')
+}
+
 function onBackToPaste() {
   if (previewResult.value) {
-    pasteApi.cancelPreview(previewResult.value.preview_id).catch(() => {})
+    cancelPreviewOnce(previewResult.value.preview_id)
   }
   previewResult.value = null
   pastedHtml.value = null
@@ -102,19 +177,23 @@ function onBackToPaste() {
 
       <div v-if="step === 'paste'" class="step-paste">
         <div
-          class="paste-area"
+          class="paste-area-wrap"
           :class="{ filled: hasContent }"
-          contenteditable="true"
-          data-test="paste-area"
-          @paste="onPaste"
+          @dragover.prevent
+          @drop.prevent="onDrop"
         >
-          <span v-if="!hasContent" class="placeholder">
-            请在此处粘贴一道题<br>
-            <small>支持 Word 片段、纯文本、图片（Ctrl+V）</small>
-          </span>
-          <span v-else class="filled-hint">
+          <textarea
+            class="paste-area"
+            :value="pastedText ?? ''"
+            rows="4"
+            placeholder="请在此处输入或粘贴一道题（支持 Word 片段、纯文本、图片 Ctrl+V）"
+            data-test="paste-area"
+            @input="onTextInput"
+            @paste="onPaste"
+          ></textarea>
+          <div v-if="hasContent" class="filled-hint">
             ✓ 已粘贴内容{{ pastedImages.length ? `（含 ${pastedImages.length} 张图片）` : '' }}
-          </span>
+          </div>
         </div>
         <div class="docx-alt">
           或
@@ -143,8 +222,9 @@ function onBackToPaste() {
         <PasteQuestionPreview
           v-if="previewResult"
           :result="previewResult"
+          :raw-text="rawTextForPreview"
           @back="onBackToPaste"
-          @done="emit('done')"
+          @done="onDone"
         />
       </div>
     </div>
@@ -176,18 +256,26 @@ function onBackToPaste() {
   transition: color var(--transition-base);
 }
 .close:hover { color: var(--color-gray-700); }
-.paste-area {
+.paste-area-wrap {
   border: 2px dashed var(--color-gray-300); border-radius: var(--radius-md);
-  background: var(--color-gray-25); padding: 36px 18px;
-  min-height: 80px; text-align: center; color: var(--color-gray-400);
-  line-height: 1.6;
+  background: var(--color-gray-25); padding: 12px;
+  transition: border-color var(--transition-base), background var(--transition-base);
+}
+.paste-area-wrap.filled {
+  border-color: var(--color-green-border); background: var(--color-green-bg);
+}
+.paste-area {
+  width: 100%; box-sizing: border-box;
+  border: 0; background: transparent; resize: vertical;
+  min-height: 92px; color: var(--color-gray-800, var(--color-gray-700));
+  font-family: inherit; font-size: var(--text-md); line-height: 1.6;
   outline: none;
 }
-.paste-area.filled {
-  border-color: var(--color-green-border); background: var(--color-green-bg);
-  color: var(--color-green-fg);
+.paste-area::placeholder { color: var(--color-gray-400); }
+.filled-hint {
+  margin-top: 6px; font-size: var(--text-sm);
+  color: var(--color-green-fg); text-align: right;
 }
-.paste-area .placeholder small { color: var(--color-gray-300); font-size: var(--text-sm); }
 .docx-alt { margin-top: 8px; font-size: var(--text-base); color: var(--color-gray-500); }
 /* amber variant: 选 .docx 文件入口 */
 .docx-link {

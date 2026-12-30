@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { usePapers } from '../stores/papers'
 import { useProjects } from '../stores/projects'
 import { useUI } from '../stores/ui'
+import { onEsc, offEsc } from '../utils/escBus'
 import { groupByRecency } from '../utils/groupByRecency'
 import Skeleton from './Skeleton.vue'
 import InlineError from './InlineError.vue'
@@ -18,7 +19,18 @@ const query = ref('')
 const errorMsg = ref<string | null>(null)
 const collapsedGroups = ref<Set<string>>(new Set())
 
-onMounted(() => store.refresh().finally(() => { loading.value = false }))
+onMounted(() => {
+  store.refresh().finally(() => { loading.value = false })
+  onEsc('paper-list-select', () => {
+    if (!selectMode.value || busy.value) return false
+    exitSelect()
+    return true
+  })
+})
+onUnmounted(() => {
+  offEsc('paper-list-select')
+  if (selectMode.value) ui.paperListSelecting = false
+})
 
 function matchQuery(list: Paper[], keepScratch: boolean): Paper[] {
   const q = query.value.trim().toLowerCase()
@@ -40,6 +52,29 @@ async function archivePaper(p: Paper) {
     await store.archive(p.id)
   } catch {
     errorMsg.value = `归档「${p.filename}」失败`
+  }
+}
+
+async function deletePaper(p: Paper) {
+  let warn = `确认删除「${p.filename}」？`
+  try {
+    const used = await store.usage(p.id)
+    if (used > 0) {
+      warn = `「${p.filename}」有题块被 ${used} 个组卷引用，删除后这些组卷将缺题。\n仍要删除？`
+    }
+  } catch { /* 查不到就退化为普通确认 */ }
+  if (!confirm(warn)) return
+  try {
+    await store.remove(p.id)
+    if (projects.currentId) {
+      try {
+        await projects.reloadCurrentBlocks()
+      } catch {
+        // 刷新画布失败不阻塞删除结果
+      }
+    }
+  } catch {
+    errorMsg.value = `删除「${p.filename}」失败`
   }
 }
 
@@ -76,10 +111,23 @@ function toggleGroup(key: string) {
 const selectMode = ref(false)
 const selectedIds = ref<Set<string>>(new Set())
 const busy = ref(false)
-const selectablePapers = computed(() => store.papers.filter(p => p.id !== 'scratchpad'))
+const selectablePapers = computed(() =>
+  matchQuery(store.papers, false).filter(p => p.id !== 'scratchpad' && !p.id.startsWith('__pending__')))
 const allSelected = computed(() =>
   selectablePapers.value.length > 0 &&
-  selectedIds.value.size === selectablePapers.value.length)
+  selectablePapers.value.every(p => selectedIds.value.has(p.id)))
+
+// 搜索词变化时移除已不可见的勾选项，避免全选/批量删除误操作隐藏试卷
+watch(query, () => {
+  if (!selectedIds.value.size) return
+  const visible = new Set(selectablePapers.value.map(p => p.id))
+  const next = new Set([...selectedIds.value].filter(id => visible.has(id)))
+  if (next.size !== selectedIds.value.size) selectedIds.value = next
+})
+
+function isSelectable(p: Paper): boolean {
+  return p.id !== 'scratchpad' && !p.id.startsWith('__pending__')
+}
 
 function enterSelect() {
   selectMode.value = true
@@ -91,7 +139,7 @@ function exitSelect() {
   ui.paperListSelecting = false
 }
 function toggleSelect(id: string) {
-  if (id === 'scratchpad') return
+  if (id === 'scratchpad' || id.startsWith('__pending__')) return
   const next = new Set(selectedIds.value)
   if (next.has(id)) next.delete(id); else next.add(id)
   selectedIds.value = next
@@ -144,7 +192,7 @@ async function batchArchive() {
 
 function handleClick(p: Paper) {
   if (selectMode.value) {
-    if (!busy.value) toggleSelect(p.id)
+    if (!busy.value && isSelectable(p)) toggleSelect(p.id)
     return
   }
   store.select(p.id)
@@ -198,13 +246,16 @@ function handleClick(p: Paper) {
                  class="paper"
                  :class="{ selected: store.selectedId === p.id, failed: p.status === 'failed' }"
                  @click="handleClick(p)">
-              <input v-if="selectMode" type="checkbox" class="sel-cb"
+              <input v-if="selectMode && isSelectable(p)" type="checkbox" class="sel-cb"
                      :disabled="busy"
                      :checked="selectedIds.has(p.id)" @click.stop
                      @change="toggleSelect(p.id)" />
               <div class="row">
                 <span class="ic">{{ fileIcon(p) }}</span>
                 <span class="title" :title="p.filename">{{ p.filename }}</span>
+                <button v-if="!selectMode && p.status === 'failed'" class="card-act danger always-visible"
+                        title="删除失败试卷"
+                        @click.stop="deletePaper(p)">删除</button>
                 <button v-if="!selectMode" class="card-act" title="归档(从试卷栏收起,不删)"
                         @click.stop="archivePaper(p)">归档</button>
               </div>
@@ -339,8 +390,12 @@ function handleClick(p: Paper) {
   background: var(--color-white); border: 1px solid var(--color-gray-200);
   border-radius: var(--radius-sm); color: var(--color-gray-600); cursor: pointer;
 }
-.paper:hover .card-act { opacity: 1; }
+.paper:hover .card-act,
+.paper:focus-within .card-act,
+.card-act.always-visible { opacity: 1; }
 .card-act:hover { background: var(--color-gray-100); color: var(--color-gray-900); }
+.card-act.danger { color: #b91c1c; border-color: var(--color-red-border); }
+.card-act.danger:hover { background: var(--color-red-bg); color: #991b1b; }
 .ic { font-size: 13px; flex-shrink: 0; }
 .title {
   flex: 1; min-width: 0;

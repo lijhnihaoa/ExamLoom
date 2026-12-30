@@ -92,9 +92,16 @@ export const projectsApi = {
 
   // 一键导出组卷：/export 是 POST，需 fetch→blob→<a download>（与 ExportDialog 同机制，
   // 不能用 <a href> 直链，GET 会 405）。归档视图用它一键导 PDF。
-  async downloadExport(id: string, filename: string, format: 'pdf' | 'docx' = 'pdf'): Promise<void> {
+  async downloadExport(
+    id: string,
+    filename: string,
+    format: 'pdf' | 'docx' = 'pdf',
+    hideAnswers = false,
+  ): Promise<void> {
     const base = api.defaults.baseURL || ''
-    const url = `${base}/api/projects/${id}/export?format=${format}`
+    const params = new URLSearchParams({ format })
+    if (hideAnswers) params.set('hide_answers', 'true')
+    const url = `${base}/api/projects/${id}/export?${params}`
     const resp = await fetch(url, { method: 'POST' })
     if (!resp.ok) throw new Error(`${resp.status} ${await resp.text()}`)
     const blob = await resp.blob()

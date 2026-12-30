@@ -8,8 +8,17 @@ const emit = defineEmits<{ close: [] }>()
 const store = usePapers()
 const errorMsg = ref<string | null>(null)
 
-onMounted(() => onEsc('upload-dialog', () => emit('close')))
-onUnmounted(() => offEsc('upload-dialog'))
+const uploading = ref(false)
+let unmounted = false
+
+onMounted(() => onEsc('upload-dialog', () => {
+  emit('close')
+  return true
+}))
+onUnmounted(() => {
+  unmounted = true
+  offEsc('upload-dialog')
+})
 
 interface UploadRow {
   file: File
@@ -19,6 +28,7 @@ interface UploadRow {
 const rows = ref<UploadRow[]>([])
 
 function pick(e: Event) {
+  if (uploading.value) return
   const input = e.target as HTMLInputElement
   if (!input.files) return
   const picked = Array.from(input.files)
@@ -38,26 +48,34 @@ function fmtSize(b: number): string {
 }
 
 function go() {
-  if (!rows.value.length) return
+  if (!rows.value.length || uploading.value) return
+  uploading.value = true
+  errorMsg.value = null
+  const currentRows = [...rows.value]
   let firstNewId: string | null = null
   const failures: string[] = []
-  const tasks = rows.value.map(r =>
+  const failedRows: UploadRow[] = []
+  const tasks = currentRows.map(r =>
     store.upload(r.file).then(result => {
       if (!result.reused && firstNewId === null) firstNewId = result.id
     }).catch((e: unknown) => {
       const msg = e instanceof Error ? e.message : String(e)
       failures.push(`${r.file.name}: ${msg}`)
+      failedRows.push(r)
     })
   )
   Promise.allSettled(tasks).then(() => {
+    uploading.value = false
     if (failures.length > 0) {
-      // 失败时弹窗保持打开 + 显示内嵌错误条；用户可以查看 / 重选 / 关闭
+      // 仅保留失败文件供一键重试，避免重复上传已成功文件
+      rows.value = failedRows
       errorMsg.value = failures.length === 1
         ? `上传失败：${failures[0]}`
         : `上传失败：${failures.length} 个文件\n${failures.join('\n')}`
       return
     }
-    // 全部成功：自动接管 + 关闭弹窗
+    if (unmounted) return
+    // 全部成功且弹窗仍打开：自动接管 + 关闭弹窗
     if (firstNewId) store.select(firstNewId)
     emit('close')
   })
@@ -70,9 +88,9 @@ function go() {
       <h3>上传试卷</h3>
       <InlineError v-if="errorMsg" :message="errorMsg" :duration="0" @dismiss="errorMsg = null" />
       <div class="picker">
-        <label class="picker-btn">
+        <label class="picker-btn" :class="{ disabled: uploading }">
           选择文件…
-          <input type="file" multiple accept=".docx" @change="pick">
+          <input type="file" multiple accept=".docx" :disabled="uploading" @change="pick">
         </label>
         <span v-if="rows.length" class="picker-count">已选 {{ rows.length }} 个</span>
         <span v-else class="picker-hint">支持 .docx，可多选</span>
@@ -87,7 +105,9 @@ function go() {
 
       <div class="btns">
         <button @click="emit('close')">取消</button>
-        <button :disabled="!rows.length" @click="go">开始上传</button>
+        <button :disabled="!rows.length || uploading" @click="go">
+          {{ uploading ? '上传中…' : '开始上传' }}
+        </button>
       </div>
     </div>
   </div>
@@ -114,6 +134,7 @@ function go() {
   transition: background var(--transition-base);
 }
 .picker-btn:hover { background: var(--color-gray-50); }
+.picker-btn.disabled { opacity: 0.5; cursor: not-allowed; pointer-events: none; }
 .picker-btn input { display: none; }
 .picker-count { color: var(--color-gray-900); font-weight: 500; font-size: var(--text-md); }
 .picker-hint { color: var(--color-gray-500); font-size: var(--text-base); }

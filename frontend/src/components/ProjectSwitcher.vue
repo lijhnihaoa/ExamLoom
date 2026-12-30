@@ -14,6 +14,8 @@ const query = ref('')
 const editingId = ref<string | null>(null)
 const draft = ref('')
 const editInput = ref<HTMLInputElement | HTMLInputElement[] | null>(null)
+let cancellingEdit = false
+let committingEdit = false
 
 // 批量操作（镜像 PaperList 的选择模式）
 const selectMode = ref(false)
@@ -63,6 +65,8 @@ async function archive(id: string, name: string) {
 }
 
 async function startEdit(p: { id: string; name: string }) {
+  cancellingEdit = false
+  committingEdit = false
   editingId.value = p.id
   draft.value = p.name
   await nextTick()
@@ -72,11 +76,25 @@ async function startEdit(p: { id: string; name: string }) {
   el?.select()
 }
 
+function cancelEdit() {
+  cancellingEdit = true
+  editingId.value = null
+}
+
 async function commitEdit(id: string) {
+  if (cancellingEdit || committingEdit || editingId.value !== id) {
+    cancellingEdit = false
+    return
+  }
+  committingEdit = true
   const trimmed = draft.value.trim()
   editingId.value = null
-  if (trimmed && trimmed !== projects.projects.find(p => p.id === id)?.name) {
-    await projects.rename(id, trimmed)
+  try {
+    if (trimmed && trimmed !== projects.projects.find(p => p.id === id)?.name) {
+      await projects.rename(id, trimmed)
+    }
+  } finally {
+    committingEdit = false
   }
 }
 
@@ -153,7 +171,11 @@ onMounted(() => {
   // 缺这一步则项目仅存在于内存,刷新后整列消失。
   projects.refresh().catch(() => {})
   document.addEventListener('mousedown', handleClickOutside)
-  onEsc('project-switcher', close)
+  onEsc('project-switcher', () => {
+    if (!open.value) return false
+    close()
+    return true
+  })
 })
 onUnmounted(() => {
   document.removeEventListener('mousedown', handleClickOutside)
@@ -190,8 +212,8 @@ onUnmounted(() => {
                  v-model="draft"
                  class="rename-input"
                  @click.stop
-                 @keydown.enter="commitEdit(p.id)"
-                 @keydown.esc.stop="editingId = null"
+                 @keydown.enter.prevent="commitEdit(p.id)"
+                 @keydown.esc.stop.prevent="cancelEdit"
                  @blur="commitEdit(p.id)" />
           <span v-else class="pname">{{ p.name }}</span>
           <span v-if="!selectMode" class="actions" @click.stop>
@@ -295,7 +317,8 @@ onUnmounted(() => {
   font-size: var(--text-md); outline: none;
 }
 .actions { display: none; gap: 2px; }
-.item:hover .actions { display: flex; }
+.item:hover .actions,
+.item:focus-within .actions { display: flex; }
 .actions .ico {
   width: 22px; height: 22px; border: 0; background: transparent;
   border-radius: var(--radius-sm);

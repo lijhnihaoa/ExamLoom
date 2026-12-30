@@ -2,6 +2,7 @@
   /* ===== Primary (Brand) ===== */
   --color-primary-50:  #eef2ff;
   --color-primary-200: #c7d2fe;
+  --color-primary-300: #a5b4fc;
   --color-primary-400: #818cf8;
   --color-primary-500: #6366f1;
   --color-primary-600: #4f46e5;
@@ -53,6 +54,7 @@
   --text-base: 12px;
   --text-md:   13px;
   --text-lg:   14px;
+  --text-xl:   18px;
 
   /* ===== Spacing ===== */
   --space-1: 4px;

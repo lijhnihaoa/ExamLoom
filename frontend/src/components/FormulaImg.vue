@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { papersApi } from '../api/papers'
+import { sanitizeMathml } from '../utils/sanitizeMathml'
 
 const props = defineProps<{
   blockId: string
@@ -12,6 +13,7 @@ const props = defineProps<{
 }>()
 
 const failed = ref(false)
+const safeMathml = computed(() => (props.mathml ? sanitizeMathml(props.mathml) : ''))
 
 // inline_img 按后端算出的原始尺寸 height_em 定高（覆盖 .fx-inline 的默认上限），
 // 避免单字符小图（x / + / 0 / −）被一刀切拉大。无 height_em 时回退到 class 的固定高。
@@ -29,9 +31,9 @@ watch(
 
 <template>
   <span
-    v-if="props.mathml"
+    v-if="safeMathml"
     class="fx-mathml"
-    v-html="props.mathml"
+    v-html="safeMathml"
   />
   <span v-else-if="props.mediaStatus === 'failed'" class="fx-failed">公式生成失败</span>
   <span v-else-if="failed" class="fx-pending">公式生成中</span>
