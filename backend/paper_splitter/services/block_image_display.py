@@ -1,9 +1,8 @@
-from pathlib import Path
-
 from paper_splitter.services.image_sizing import (
     BLOCK_IMG_MAX_WIDTH_IN,
     BLOCK_IMG_MAX_WIDTH_PCT,
 )
+from paper_splitter.services.paths import UnsafePathError, resolve_media_path
 
 BASE_IMAGE_WIDTH_PX = 360
 MIN_DISPLAY_WIDTH_PCT = 24
@@ -42,8 +41,11 @@ def build_image_display_meta(paths: str | None,
             continue
         width_px: int | None = None
         height_px: int | None = None
-        path = Path(raw)
-        if path.exists():
+        try:
+            path = resolve_media_path(raw)
+        except UnsafePathError:
+            path = None
+        if path is not None and path.exists():
             try:
                 from PIL import Image
                 with Image.open(path) as img:

@@ -12,10 +12,23 @@ from paper_splitter.services.image_sizing import (
     INLINE_IMG_HEIGHT_EM,
     inline_img_height_em,
 )
+from paper_splitter.services.paths import UnsafePathError, resolve_media_path
 
 TPL_DIR = Path(__file__).parent / "templates"
 
 _PLACEHOLDER_RE = re.compile(r'⟦([FT])(\d+)⟧')
+
+
+def _safe_media_path(raw: object) -> Path | None:
+    if raw is None or not isinstance(raw, (str, Path)):
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        return resolve_media_path(text)
+    except UnsafePathError:
+        return None
 
 
 def _formula_image_path(meta: dict) -> Path | None:
@@ -26,14 +39,14 @@ def _formula_image_path(meta: dict) -> Path | None:
     """
     pp = meta.get('preview_png_path')
     if pp:
-        p = Path(pp)
-        if p.exists() and p.suffix.lower() == '.png':
+        p = _safe_media_path(pp)
+        if p is not None and p.exists() and p.suffix.lower() == '.png':
             return p
     for m in meta.get('media', []) or []:
         if m.get('role') != 'image':
             continue
-        wmf = Path(m.get('path', ''))
-        if not wmf.exists():
+        wmf = _safe_media_path(m.get('path'))
+        if wmf is None or not wmf.exists():
             continue
         png = wmf.parent / 'preview' / f"{wmf.stem}.png"
         if not png.exists():
@@ -77,7 +90,7 @@ def _render_cell_html(text: str, formulas: list[dict]) -> str:
         elif kind == 'T':
             parts.append('[表格]')
         else:
-            parts.append(escape(m.group(0)))
+            parts.append('[公式]')
         last = m.end()
     if last < len(text):
         parts.append(escape(text[last:]))
@@ -126,8 +139,10 @@ def _render_content_html(text: str | None,
                 parts.append('[公式]')
         elif kind == 'T' and 1 <= idx <= len(tables):
             parts.append(_render_table_html(tables[idx - 1], formulas))
+        elif kind == 'F':
+            parts.append('[公式]')
         else:
-            parts.append(escape(m.group(0)))
+            parts.append('[表格]')
         last = m.end()
     if last < len(text):
         parts.append(escape(text[last:]))
@@ -188,19 +203,26 @@ def _render_html(project: dict, rows: list[dict],
 
 def _block_image_parts(block: dict) -> list[dict]:
     raw = block.get("image_path") or ""
-    paths = [p for p in raw.split(";") if p]
+    paths = [p.strip() for p in raw.split(";") if p.strip()]
     try:
         metas = json.loads(block.get("image_meta")) if block.get("image_meta") else []
     except (TypeError, ValueError):
         metas = []
     out: list[dict] = []
-    for idx, path in enumerate(paths):
+    for idx, raw_path in enumerate(paths):
+        resolved = _safe_media_path(raw_path)
+        if resolved is None:
+            continue
         meta = metas[idx] if idx < len(metas) and isinstance(metas[idx], dict) else {}
         try:
             pct = int(meta.get("display_width_pct"))
         except (TypeError, ValueError):
             pct = BLOCK_IMG_MAX_WIDTH_PCT
-        out.append({"path": path, "display_width_pct": pct})
+        out.append({
+            "path": str(resolved),
+            "uri": resolved.resolve().as_uri(),
+            "display_width_pct": pct,
+        })
     return out
 
 

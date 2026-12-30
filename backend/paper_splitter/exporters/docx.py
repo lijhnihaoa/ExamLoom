@@ -22,7 +22,20 @@ from paper_splitter.services.image_sizing import (
     inline_img_height_in,
 )
 from paper_splitter.services.mathml2omml import mathml_to_omml
+from paper_splitter.services.paths import UnsafePathError, resolve_media_path
 from lxml import etree
+
+
+def _safe_media_path(raw: object) -> Path | None:
+    if raw is None or not isinstance(raw, (str, Path)):
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        return resolve_media_path(text)
+    except UnsafePathError:
+        return None
 
 # 高保真导出开关：True 时把 OLE 公式经 mathml→OMML 转成矢量公式插入,
 # 让 LibreOffice/Word 按矢量排版(导出 PDF 不再是 OLE 位图)。转换失败回退 OLE。
@@ -239,11 +252,11 @@ def _write_block(doc, row: dict, counter) -> None:
     image_meta = _parse_formulas(block.get("image_meta"))
 
     if block["type"] == "image" and block.get("image_path"):
-        path = block["image_path"]
-        if Path(path).exists():
+        path = _safe_media_path(block["image_path"])
+        if path is not None and path.exists():
             p = doc.add_paragraph()
             _write_block_prefix(p, row)
-            doc.add_picture(path, width=Inches(_image_width_in(image_meta, 0)))
+            doc.add_picture(str(path), width=Inches(_image_width_in(image_meta, 0)))
             return
 
     p = doc.add_paragraph()
@@ -261,9 +274,10 @@ def _write_block(doc, row: dict, counter) -> None:
         p_str = p_str.strip()
         if not p_str:
             continue
-        if not Path(p_str).exists():
+        path = _safe_media_path(p_str)
+        if path is None or not path.exists():
             continue
-        doc.add_picture(p_str, width=Inches(_image_width_in(image_meta, idx)))
+        doc.add_picture(str(path), width=Inches(_image_width_in(image_meta, idx)))
 
 
 def _parse_formulas(raw) -> list[dict]:
@@ -305,12 +319,12 @@ def _add_part(doc_part, role: str, blob: bytes, idx: int) -> str:
 def _insert_formula(paragraph, meta: dict, doc, counter) -> None:
     # inline_img: 直接当 inline 小图片插入
     if meta.get('kind') == 'inline_img':
-        png_path = meta.get('preview_png_path')
-        if not png_path or not Path(png_path).exists():
+        png_path = _safe_media_path(meta.get('preview_png_path'))
+        if png_path is None or not png_path.exists():
             paragraph.add_run('[图]')
             return
         run = paragraph.add_run()
-        run.add_picture(png_path, height=Inches(inline_img_height_in(meta)))
+        run.add_picture(str(png_path), height=Inches(inline_img_height_in(meta)))
         return
 
     # 高保真：OLE 公式优先转矢量 OMML 插入；转换失败则回退到下方 OLE 嵌入。
@@ -332,8 +346,8 @@ def _insert_formula(paragraph, meta: dict, doc, counter) -> None:
     # 旧 rId → 新 rId
     rid_map: dict[str, str] = {}
     for media in meta.get('media', []):
-        path = Path(media['path'])
-        if not path.exists():
+        path = _safe_media_path(media.get('path'))
+        if path is None or not path.exists():
             continue
         new_rid = _add_part(doc.part, media['role'], path.read_bytes(), next(counter))
         rid_map[media['rid']] = new_rid

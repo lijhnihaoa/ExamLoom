@@ -6,16 +6,32 @@ from fastapi.responses import FileResponse
 from paper_splitter.db import session_scope
 from paper_splitter.models.block import Block
 from paper_splitter.routers.papers import get_engine
-from paper_splitter.services.paths import paper_dir
+from paper_splitter.services.paths import (
+    UnsafePathError,
+    paper_dir,
+    resolve_media_path,
+)
 
 router = APIRouter(prefix="/api/blocks")
 
 
-def _split_image_paths(raw: str | None) -> list[Path]:
-    """把 block.image_path (;分隔) 切成 Path 列表,过滤掉空段。"""
+def _safe_media_path(raw: object) -> Path | None:
+    if not raw or not isinstance(raw, (str, Path)):
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        return resolve_media_path(text)
+    except UnsafePathError:
+        return None
+
+
+def _split_image_paths(raw: str | None) -> list[Path | None]:
+    """把 block.image_path (;分隔) 解析为 Path 列表，保留索引位置；非法路径置 None。"""
     if not raw:
         return []
-    return [Path(p) for p in raw.split(";") if p]
+    return [_safe_media_path(p) for p in raw.split(";") if p.strip()]
 
 
 @router.get("/{bid}/image")
@@ -32,7 +48,7 @@ def get_block_image(bid: str, engine=Depends(get_engine)):
     if not paths:
         raise HTTPException(404, "no image for this block")
     path = paths[0]
-    if not path.exists():
+    if path is None or not path.exists():
         raise HTTPException(404, "image file missing on disk")
     return FileResponse(path, media_type="image/png")
 
@@ -59,13 +75,13 @@ def get_formula_preview(bid: str, idx: int, engine=Depends(get_engine)):
 
     # inline_img: PNG 已在解析时保存，直接返回
     if meta.get('kind') == 'inline_img':
-        png_path = Path(meta.get('preview_png_path', ''))
-        if not png_path.exists():
+        png_path = _safe_media_path(meta.get('preview_png_path'))
+        if png_path is None or not png_path.exists():
             raise HTTPException(404, "inline image file not found")
         return FileResponse(png_path, media_type="image/png")
 
     wmf_path = next(
-        (Path(m["path"]) for m in meta.get("media", []) if m.get("role") == "image"),
+        (_safe_media_path(m.get("path")) for m in meta.get("media", []) if m.get("role") == "image"),
         None,
     )
     if wmf_path is None or not wmf_path.exists():
@@ -113,6 +129,6 @@ def get_block_image_at(bid: str, idx: int, engine=Depends(get_engine)):
     if not (1 <= idx <= len(paths)):
         raise HTTPException(404, f"image index 越界: {idx}/{len(paths)}")
     path = paths[idx - 1]
-    if not path.exists():
+    if path is None or not path.exists():
         raise HTTPException(404, "image file missing on disk")
     return FileResponse(path, media_type="image/png")
