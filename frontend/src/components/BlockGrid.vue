@@ -242,6 +242,10 @@ function cellSpan(b: Block, tableIdx: number, rowIdx: number, cellIdx: number): 
   return b.tables_meta?.[tableIdx - 1]?.cell_spans?.[rowIdx]?.[cellIdx] ?? 1
 }
 
+function cellRowSpan(b: Block, tableIdx: number, rowIdx: number, cellIdx: number): number {
+  return b.tables_meta?.[tableIdx - 1]?.cell_rowspans?.[rowIdx]?.[cellIdx] ?? 1
+}
+
 function imageStyle(b: Block, idx: number) {
   const pct = b.image_meta?.[idx]?.display_width_pct
   return pct ? { maxWidth: `${pct}%` } : undefined
@@ -510,10 +514,13 @@ function cloneToPending(b: Block) {
               ><tr
                 v-for="(row, ri) in b.tables_meta?.[part.idx - 1]?.cells || []"
                 :key="ri"
-              ><td
+              ><template
                 v-for="(cell, ci) in row"
                 :key="ci"
+              ><td
+                v-if="cellRowSpan(b, part.idx, ri, ci) !== 0"
                 :colspan="cellSpan(b, part.idx, ri, ci)"
+                :rowspan="cellRowSpan(b, part.idx, ri, ci) > 1 ? cellRowSpan(b, part.idx, ri, ci) : undefined"
               ><template
                 v-for="(cellPart, cpi) in splitContent(cell)"
                 :key="cpi"
@@ -525,7 +532,7 @@ function cloneToPending(b: Block) {
                 :kind="b.formulas_meta?.[cellPart.idx - 1]?.kind"
                 :height-em="b.formulas_meta?.[cellPart.idx - 1]?.height_em"
                 :media-status="b.media_status"
-              /><template v-else-if="cellPart.kind === 'text'">{{ cellPart.value }}</template><template v-else>{{ cell }}</template></template></td></tr></table><template v-else>{{ part.value }}</template></template></pre>
+              /><template v-else-if="cellPart.kind === 'text'">{{ cellPart.value }}</template><template v-else>{{ cell }}</template></template></td></template></tr></table><template v-else>{{ part.value }}</template></template></pre>
               <div v-if="b.image_path" class="inline-imgs">
                 <img
                   v-for="(_, i) in b.image_path.split(';').filter(Boolean)"

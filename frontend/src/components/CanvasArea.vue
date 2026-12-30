@@ -27,8 +27,11 @@ function lookupAnswer(row: ProjectBlockRow): { item: AnswerItem; group: AnswerGr
   if (row.slot !== 'question') return null
   const num = row.block.original_number
   if (num == null) return null
+  const pairedId = row.block.paired_block_id
   for (const g of projects.answerGroups) {
     if (g.paper_id !== row.block.paper_id) continue
+    // 已配对独立解答块的大题不得匹配其他题型的答案组，仅允许命中其自身配对块
+    if (pairedId && g.block_id !== pairedId) continue
     const it = g.answer_items.find(i => i.num === num)
     if (it) return { item: it, group: g }
   }

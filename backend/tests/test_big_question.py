@@ -68,3 +68,36 @@ def test_is_big_question_objective_exclusion(btype, paper_id, num, text, expecte
         slot="question", block_type=btype, paper_id=paper_id,
         original_number=num, answer_groups=GROUPS, content_text=text,
     ) == expected
+
+
+def test_is_big_question_renumbered_essay_overrides_colliding_answer_group():
+    """同卷多部分重新从 1 编号时，已配对独立解答块或含小问/求证的解答题不得被误判为客观题。"""
+    assert is_big_question(
+        slot="question",
+        block_type="structured",
+        paper_id="P1",
+        original_number=1,
+        answer_groups=GROUPS,
+        content_text="已知函数 f(x)=x^2。",
+        paired_block_id="ans_1",
+    ) is True
+    assert is_big_question(
+        slot="question",
+        block_type="structured",
+        paper_id="P1",
+        original_number=1,
+        answer_groups=GROUPS,
+        content_text="如图，三角形 ABC 中：\n（1）求证：AB=CD。",
+        paired_block_id=None,
+    ) is True
+    # 仍含完整选择题 A/B/C 选项的块不因出现（1）误判为大题
+    assert is_big_question(
+        slot="question",
+        block_type="structured",
+        paper_id="P1",
+        original_number=1,
+        answer_groups=GROUPS,
+        content_text="下列说法：\nA. （1）正确\nB. （2）正确\nC. （3）正确",
+        paired_block_id=None,
+    ) is False
+

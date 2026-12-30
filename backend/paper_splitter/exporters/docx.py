@@ -48,12 +48,16 @@ _PLACEHOLDER_RE = re.compile(r'⟦([FT])(\d+)⟧')
 
 def _lookup_answer(row: dict, answer_groups: list[dict]) -> dict | None:
     block = row.get("block") or {}
+    paired_id = block.get("paired_block_id")
     paper_id = block.get("paper_id")
     num = block.get("original_number")
     if paper_id is None or num is None:
         return None
     for g in answer_groups:
         if g.get("paper_id") != paper_id:
+            continue
+        # 已配对独立解答块的大题不得匹配其他题型的答案组，仅允许命中其自身配对块
+        if paired_id and g.get("block_id") != paired_id:
             continue
         for item in g.get("answer_items", []):
             if item.get("num") == num:
@@ -178,6 +182,19 @@ def _normalize_row_spans(row: list, raw_spans: list | None) -> list[int]:
     return spans
 
 
+def _normalize_row_rowspans(row: list, raw_rowspans: list | None) -> list[int]:
+    """将某行 cell_rowspans 归一化为与 row 等长的非负整数列表（0 表示被纵向合并吞并）。"""
+    rowspans: list[int] = []
+    for idx in range(len(row)):
+        val = raw_rowspans[idx] if isinstance(raw_rowspans, list) and idx < len(raw_rowspans) else 1
+        try:
+            rspan = max(0, int(val))
+        except (TypeError, ValueError):
+            rspan = 1
+        rowspans.append(rspan)
+    return rowspans
+
+
 def _apply_default_style(doc, project: dict | None = None) -> None:
     """统一字体 / 字号 / 纸张尺寸 / 页边距,让排版与组卷区行宽接近、跟 PDF 对齐。
 
@@ -282,6 +299,7 @@ def _render_docx_inner(project: dict, rows: list[dict],
                 original_number=block.get("original_number"),
                 answer_groups=ag_for_check,
                 content_text=block.get("content_text"),
+                paired_block_id=block.get("paired_block_id"),
             ):
                 _write_student_blank(doc, student_lines)
     else:  # per_question
@@ -487,16 +505,21 @@ def _insert_formula(paragraph, meta: dict, doc, counter) -> None:
 
 def _insert_table(paragraph, meta: dict, doc, counter,
                   block_formulas: list[dict]) -> None:
-    """按 meta['cells'] 与 meta['cell_spans'] 重建表格,cell 内 ⟦F⟧ 占位符走
-    _insert_formula 重新挂新 docx 的 rId(直接复用原 <w:tbl> XML 会让 OLE/image rId
+    """按 meta['cells']、meta['cell_spans'] 与 meta['cell_rowspans'] 重建表格,cell 内 ⟦F⟧
+    占位符走 _insert_formula 重新挂新 docx 的 rId(直接复用原 <w:tbl> XML 会让 OLE/image rId
     指向不存在的 relationship,选项 cell 显示为空或乱码)。"""
     cells_2d = meta.get('cells') or []
     rows_n = len(cells_2d)
     if rows_n == 0:
         return
     raw_cell_spans = meta.get('cell_spans') if isinstance(meta.get('cell_spans'), list) else []
+    raw_cell_rowspans = meta.get('cell_rowspans') if isinstance(meta.get('cell_rowspans'), list) else []
     spans_2d = [
         _normalize_row_spans(row, raw_cell_spans[r_idx] if r_idx < len(raw_cell_spans) else None)
+        for r_idx, row in enumerate(cells_2d)
+    ]
+    rowspans_2d = [
+        _normalize_row_rowspans(row, raw_cell_rowspans[r_idx] if r_idx < len(raw_cell_rowspans) else None)
         for r_idx, row in enumerate(cells_2d)
     ]
     cols_n = max((sum(sp) for sp in spans_2d), default=0)
@@ -515,15 +538,21 @@ def _insert_table(paragraph, meta: dict, doc, counter,
     paragraph._p.addnext(tbl_elem)
     for r_idx, row in enumerate(cells_2d):
         row_spans = spans_2d[r_idx]
+        row_rowspans = rowspans_2d[r_idx]
         col_cursor = 0
         for c_idx, cell_text in enumerate(row):
             if col_cursor >= cols_n:
                 break
             span = row_spans[c_idx]
+            rspan = row_rowspans[c_idx]
+            if rspan == 0:
+                col_cursor += span
+                continue
             end_col = min(col_cursor + span - 1, cols_n - 1)
+            end_row = min(r_idx + rspan - 1, rows_n - 1)
             cell = tbl.rows[r_idx].cells[col_cursor]
-            if end_col > col_cursor:
-                cell = cell.merge(tbl.rows[r_idx].cells[end_col])
+            if end_col > col_cursor or end_row > r_idx:
+                cell = cell.merge(tbl.rows[end_row].cells[end_col])
             cell_p = cell.paragraphs[0]
             _render_text_with_placeholders(
                 cell_p, str(cell_text), block_formulas, [], doc, counter,

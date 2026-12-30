@@ -541,6 +541,7 @@ def export(
         # 占位符,前端那个不需要这层信息。两个 dict 同名但内容不同。
         answer_groups = [
             {
+                "block_id": b.id,
                 "paper_id": b.paper_id,
                 "answer_items": _answer_items(b.answer_items),
                 "formulas": _formulas_full(b.formulas),
@@ -576,6 +577,7 @@ def export(
                     original_number=block.original_number,
                     answer_groups=ag_for_check,
                     content_text=block.content_json,
+                    paired_block_id=block.paired_block_id,
                 ),
                 "block": {
                     "id": block.id,
@@ -587,6 +589,7 @@ def export(
                     "paper_filename": paper.filename if paper else "",
                     "paper_label": paper_short_label(paper.filename) if paper else "",
                     "original_number": block.original_number,
+                    "paired_block_id": block.paired_block_id,
                     "num_label": num_label,
                     # 导出来源标签:与组卷区完全一致的逗号分段+题号(散题集/无来源为空)。
                     "source_label": (

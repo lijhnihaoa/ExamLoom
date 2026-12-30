@@ -800,35 +800,68 @@ def _finalize_cell_text(cell, doc, formula_dir: Path | None,
 
 def _build_table_meta(tbl_elem, doc=None, formula_dir: Path | None = None,
                       block_formulas: list[dict] | None = None) -> dict:
-    """从 <w:tbl> 抽 cells 二维数组 + 保留原 XML。"""
+    """从 <w:tbl> 抽 cells 二维数组 + 水平/纵向合并信息 + 保留原 XML。"""
     rows: list[list[str]] = []
     cell_spans: list[list[int]] = []
-    for tr in tbl_elem.findall(f'{{{NS["w"]}}}tr'):
+    cell_rowspans: list[list[int]] = []
+    active_vmerge: dict[int, tuple[int, int]] = {}
+    has_vmerge = False
+    for r_idx, tr in enumerate(tbl_elem.findall(f'{{{NS["w"]}}}tr')):
         row: list[str] = []
         spans: list[int] = []
-        for tc in tr.findall(f'{{{NS["w"]}}}tc'):
+        rowspans: list[int] = []
+        col_cursor = 0
+        for c_idx, tc in enumerate(tr.findall(f'{{{NS["w"]}}}tc')):
             cell = _Cell(tc, None)
-            grid_span = tc.find(f'.//{{{NS["w"]}}}gridSpan')
+            tc_pr = tc.find(f'{{{NS["w"]}}}tcPr')
+            grid_span = tc_pr.find(f'{{{NS["w"]}}}gridSpan') if tc_pr is not None else None
             span_raw = grid_span.get(f'{{{NS["w"]}}}val') if grid_span is not None else None
             try:
                 span = max(1, int(span_raw)) if span_raw is not None else 1
             except ValueError:
                 span = 1
+
+            vmerge = tc_pr.find(f'{{{NS["w"]}}}vMerge') if tc_pr is not None else None
+            if vmerge is None:
+                for col in range(col_cursor, col_cursor + span):
+                    active_vmerge.pop(col, None)
+                rowspan = 1
+            else:
+                has_vmerge = True
+                vm_val = vmerge.get(f'{{{NS["w"]}}}val')
+                if vm_val == 'restart':
+                    for col in range(col_cursor + 1, col_cursor + span):
+                        active_vmerge.pop(col, None)
+                    active_vmerge[col_cursor] = (r_idx, c_idx)
+                    rowspan = 1
+                elif col_cursor in active_vmerge:
+                    sr, sc = active_vmerge[col_cursor]
+                    cell_rowspans[sr][sc] += 1
+                    rowspan = 0
+                else:
+                    rowspan = 1
+
             if doc is None or block_formulas is None:
                 text = cell.text.strip()
             else:
                 text = _finalize_cell_text(cell, doc, formula_dir, block_formulas).strip()
             row.append(text)
             spans.append(span)
+            rowspans.append(rowspan)
+            col_cursor += span
         rows.append(row)
         cell_spans.append(spans)
-    return {
+        cell_rowspans.append(rowspans)
+    meta = {
         'rows': len(rows),
         'cols': max((sum(r) for r in cell_spans), default=0),
         'cells': rows,
         'cell_spans': cell_spans,
         'xml': etree.tostring(tbl_elem, encoding='unicode'),
     }
+    if has_vmerge:
+        meta['cell_rowspans'] = cell_rowspans
+    return meta
 
 
 _RE_NUM_HEAD = re.compile(r'题\s*号')

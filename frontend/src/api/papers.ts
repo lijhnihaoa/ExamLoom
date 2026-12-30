@@ -28,6 +28,7 @@ export interface TableMeta {
   cols: number
   cells: string[][]
   cell_spans?: number[][]
+  cell_rowspans?: number[][]
 }
 
 export interface ImageMeta {

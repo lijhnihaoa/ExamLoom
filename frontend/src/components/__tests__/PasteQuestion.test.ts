@@ -197,4 +197,56 @@ describe('PasteQuestion', () => {
     const url = pasteApi.tmpImageUrl('scratch_tmp\\id 1\\a#b?.png')
     expect(url).toContain('/media/scratch_tmp/id%201/a%23b%3F.png')
   })
+
+  it('多题合并为 1 个题块时保留 formulas/tables 并自动重编号文本与表格单元格占位符', async () => {
+    const formulaA = { kind: 'omml', mathml: '<math><mi>a</mi></math>' }
+    const formulaB = { kind: 'omml', mathml: '<math><mi>b</mi></math>' }
+    const tableB = {
+      rows: 1,
+      cols: 1,
+      cells: [['含公式 ⟦F1⟧']],
+    }
+    const multiResult: PreviewResult = {
+      preview_id: 'prev-merge-ft',
+      blocks: [
+        {
+          draft_index: 0,
+          type: 'essay',
+          content_text: '题一 ⟦F1⟧',
+          image_paths: [],
+          stripped_number: null,
+          formulas: [formulaA],
+          tables: [],
+        },
+        {
+          draft_index: 1,
+          type: 'essay',
+          content_text: '题二 ⟦F1⟧ ⟦T1⟧',
+          image_paths: [],
+          stripped_number: null,
+          formulas: [formulaB],
+          tables: [tableB],
+        },
+      ],
+      multi_detected: true,
+      failed: false,
+      failure_reason: null,
+    }
+
+    const wrapper = mount(PasteQuestionPreview, { props: { result: multiResult } })
+    const mergeBtn = wrapper.findAll('.toggle-group button').find(b => b.text().includes('合并'))!
+    await mergeBtn.trigger('click')
+    await flushPromises()
+    await wrapper.find('button.confirm').trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(pasteApi.confirm)).toHaveBeenCalledTimes(1)
+    const [, draftsArg, selectedArg] = vi.mocked(pasteApi.confirm).mock.calls[0]
+    expect(draftsArg).toHaveLength(1)
+    expect(selectedArg[0].content_text).toContain('题一 ⟦F1⟧')
+    expect(selectedArg[0].content_text).toContain('题二 ⟦F2⟧ ⟦T1⟧')
+    expect(draftsArg[0].formulas).toEqual([formulaA, formulaB])
+    expect(draftsArg[0].tables).toHaveLength(1)
+    expect((draftsArg[0].tables as Array<{ cells: string[][] }>)[0].cells).toEqual([['含公式 ⟦F2⟧']])
+  })
 })

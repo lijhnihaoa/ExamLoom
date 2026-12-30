@@ -53,7 +53,7 @@ export interface ProjectBlockRow {
     image_path: string | null
     image_meta?: ImageMeta[]
     formulas_meta?: { kind: 'ole' | 'omml' | 'drawing' | 'inline_img'; mathml?: string | null; height_em?: number | null }[]
-    tables_meta?: { rows: number; cols: number; cells: string[][]; cell_spans?: number[][] }[]
+    tables_meta?: { rows: number; cols: number; cells: string[][]; cell_spans?: number[][]; cell_rowspans?: number[][] }[]
     answer_items?: AnswerItem[]
   }
 }

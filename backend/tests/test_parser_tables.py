@@ -169,3 +169,28 @@ def test_parser_extracts_standalone_question_table(tmp_path):
     assert "（D）选项D" in questions[0].content_text
     assert "第2题题干" not in questions[0].content_text
     assert questions[1].content_text.startswith("（2）第2题题干")
+
+
+def test_parser_table_vertical_merge_extracts_rowspans(tmp_path):
+    """含 <w:vMerge w:val='restart'/> 与 <w:vMerge/> 的表格应准确输出 cell_rowspans；普通表不破坏旧结构。"""
+    doc = Document()
+    doc.add_paragraph("1. 题目含纵向合并表格。")
+    t = doc.add_table(rows=2, cols=2)
+    t.cell(0, 0).text = "类别"
+    t.cell(0, 1).text = "项目一"
+    t.cell(1, 0).text = ""
+    t.cell(1, 1).text = "项目二"
+    # 合并第 0 列第 0-1 行（生成 vMerge restart / continue）
+    t.cell(0, 0).merge(t.cell(1, 0))
+    doc.add_paragraph("2. 第二题。")
+    doc.add_paragraph("3. 第三题。")
+    docx = tmp_path / "vmerge.docx"
+    doc.save(docx)
+
+    blocks = parse_word(docx, out_dir=tmp_path / "out")
+    q1 = next(b for b in blocks if b.region == "question" and b.original_number == 1)
+    table = q1.tables[0]
+    assert table["rows"] == 2
+    assert table["cols"] == 2
+    assert table["cell_rowspans"] == [[2, 1], [0, 1]]
+

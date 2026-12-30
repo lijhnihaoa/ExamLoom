@@ -451,3 +451,50 @@ def test_confirm_rejects_tampered_formula_media_path(tmp_path, monkeypatch):
     assert db_file.exists()
     assert secret.exists()
 
+
+def test_paste_failed_short_text_can_force_unknown_confirm(tmp_path, monkeypatch):
+    """内容过短触发 failed=True 后，点击「强行作为单个题块」按前端载荷 confirm 必须返回 200 并入库 unknown 块。"""
+    monkeypatch.setenv("PAPER_SPLITTER_HOME", str(tmp_path))
+    with TestClient(create_app()) as c:
+        prev = c.post(
+            "/api/papers/scratchpad/paste/preview",
+            data={"mode": "paste", "text": "1+1"},
+        )
+        assert prev.status_code == 200
+        body = prev.json()
+        assert body["failed"] is True
+        pid = body["preview_id"]
+        tmp_dir = tmp_dir_path(pid)
+        assert tmp_dir.is_dir(), "failed=True 时应保留空 tmp_dir 以支持后续强行入库或显式取消"
+        assert list(tmp_dir.iterdir()) == [], "failed=True 时应清理暂存目录内的残留子文件"
+
+        # 与 PasteQuestionPreview.vue 的 onForceUnknown + onConfirm 载荷结构完全一致
+        confirm_body = {
+            "preview_id": pid,
+            "drafts": [{
+                "draft_index": 0,
+                "type": "unknown",
+                "content_text": "1+1",
+                "image_paths": [],
+                "stripped_number": None,
+            }],
+            "selected_blocks": [{
+                "draft_index": 0,
+                "type": "unknown",
+                "content_text": "1+1",
+                "keep_image_indices": [],
+                "force_unknown": True,
+            }],
+        }
+        r2 = c.post("/api/papers/scratchpad/paste/confirm", json=confirm_body)
+        assert r2.status_code == 200, f"expected 200, got {r2.status_code}: {r2.text}"
+        created_ids = r2.json()["created_block_ids"]
+        assert len(created_ids) == 1
+
+        blocks = c.get("/api/papers/scratchpad/blocks").json()
+        saved = next(b for b in blocks if b["id"] == created_ids[0])
+        assert saved["type"] == "unknown"
+        assert saved["content_text"] == "1+1"
+        assert not tmp_dir.exists()
+
+

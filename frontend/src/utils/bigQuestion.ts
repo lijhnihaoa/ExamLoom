@@ -35,6 +35,7 @@ export interface BigQRow {
     type: string
     paper_id: string
     original_number: number | null
+    paired_block_id?: string | null
     content_text?: string | null
   }
 }
@@ -53,9 +54,12 @@ export function isBigQuestion(
   if (row.block.type === 'section_header' || row.block.type === 'choice' || row.block.type === 'fill') {
     return false
   }
+  const text = contentText !== undefined ? contentText : row.block.content_text
+  // 同卷多部分重新编号时，已配对独立解答块或含小问/求证特征的解答题优先判为大题
+  if (row.block.paired_block_id) return true
+  if (text && SUB_OR_PROOF_RE.test(text) && !looksLikeObjectiveText(text)) return true
   const paperGroups = answerGroups.filter(g => g.paper_id === row.block.paper_id)
   if (paperGroups.length === 0) {
-    const text = contentText !== undefined ? contentText : row.block.content_text
     if (text && looksLikeObjectiveText(text)) return false
     return true
   }

@@ -6,6 +6,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 from paper_splitter.exporters.docx import (
     _lookup_answer,
+    _normalize_row_rowspans,
     _normalize_row_spans,
     resolve_page_layout,
 )
@@ -106,16 +107,27 @@ def _render_table_html(meta: dict, formulas: list[dict]) -> str:
     if not cells:
         return ''
     raw_cell_spans = meta.get('cell_spans') if isinstance(meta.get('cell_spans'), list) else []
+    raw_cell_rowspans = meta.get('cell_rowspans') if isinstance(meta.get('cell_rowspans'), list) else []
     rows_html = []
     for r_idx, row in enumerate(cells):
         spans = _normalize_row_spans(
             row, raw_cell_spans[r_idx] if r_idx < len(raw_cell_spans) else None
         )
+        rowspans = _normalize_row_rowspans(
+            row, raw_cell_rowspans[r_idx] if r_idx < len(raw_cell_rowspans) else None
+        )
         tds = []
-        for c, span in zip(row, spans):
+        for c, span, rspan in zip(row, spans, rowspans):
+            if rspan == 0:
+                continue
             content = _render_cell_html(str(c), formulas)
+            attrs = []
             if span > 1:
-                tds.append(f'<td colspan="{span}">{content}</td>')
+                attrs.append(f'colspan="{span}"')
+            if rspan > 1:
+                attrs.append(f'rowspan="{rspan}"')
+            if attrs:
+                tds.append(f'<td {" ".join(attrs)}>{content}</td>')
             else:
                 tds.append(f'<td>{content}</td>')
         rows_html.append(f'<tr>{"".join(tds)}</tr>')

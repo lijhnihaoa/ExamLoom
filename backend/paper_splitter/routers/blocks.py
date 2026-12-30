@@ -10,6 +10,8 @@ from paper_splitter.services.paths import (
     UnsafePathError,
     paper_dir,
     resolve_media_path,
+    safe_subpath,
+    validate_safe_id,
 )
 
 router = APIRouter(prefix="/api/blocks")
@@ -102,13 +104,17 @@ def delete_block(bid: str, engine=Depends(get_engine)):
     解析结果，不该单独删，要删整卷走 papers 路由。
     级联：project_blocks 表的 FK 已设 ondelete=CASCADE，画布上的引用会一同消失。
     """
+    try:
+        validate_safe_id(bid)
+    except UnsafePathError:
+        raise HTTPException(400, "非法 block_id")
     with session_scope(engine) as s:
         b = s.get(Block, bid)
         if not b:
             raise HTTPException(404, "block not found")
         if b.paper_id != "scratchpad":
             raise HTTPException(400, "只能删除散题集里的题块")
-        block_files_dir = paper_dir("scratchpad") / "blocks" / bid
+        block_files_dir = safe_subpath(paper_dir("scratchpad") / "blocks", bid)
         s.delete(b)
     if block_files_dir.exists():
         shutil.rmtree(block_files_dir, ignore_errors=True)

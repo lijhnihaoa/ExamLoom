@@ -44,4 +44,22 @@ describe('CanvasBlock 来源标签', () => {
     const w = mountBlock({ paper_id: 'scratchpad', paper_source_parts: ['x'] })
     expect(w.find('.cb-src').exists()).toBe(false)
   })
+
+  it('内联表格支持 cell_rowspans 并跳过被纵向合并吞并的单元格', () => {
+    const w = mountBlock({
+      content_text: '⟦T1⟧',
+      tables_meta: [{
+        rows: 2,
+        cols: 2,
+        cells: [['类别', '项目一'], ['不应重复', '项目二']],
+        cell_spans: [[1, 1], [1, 1]],
+        cell_rowspans: [[2, 1], [0, 1]],
+      }],
+    })
+    const tds = w.findAll('table.inline-tbl td')
+    expect(tds).toHaveLength(3)
+    expect(tds[0].attributes('rowspan')).toBe('2')
+    expect(tds[0].text()).toBe('类别')
+    expect(w.html()).not.toContain('不应重复')
+  })
 })

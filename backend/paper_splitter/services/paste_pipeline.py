@@ -43,6 +43,17 @@ class PasteResult:
 _MIN_CONTENT_LEN = 5
 
 
+def _clear_dir_contents(tmp_dir: Path) -> None:
+    """清理暂存目录内的半成品子文件与子目录，但保留空目录本身以支持后续强行入库或取消。"""
+    if not tmp_dir.is_dir():
+        return
+    for child in tmp_dir.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child, ignore_errors=True)
+        else:
+            child.unlink(missing_ok=True)
+
+
 def process_paste(inp: PasteInput) -> PasteResult:
     preview_id = str(ULID())
     tmp_dir = create_tmp_dir(preview_id)
@@ -53,14 +64,14 @@ def process_paste(inp: PasteInput) -> PasteResult:
         else:
             drafts = _process_paste_mode(inp, tmp_dir)
     except Exception as e:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+        _clear_dir_contents(tmp_dir)
         return PasteResult(
             preview_id=preview_id, blocks=[], multi_detected=False,
             failed=True, failure_reason=f"加工失败: {e}",
         )
 
     if not drafts:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+        _clear_dir_contents(tmp_dir)
         return PasteResult(
             preview_id=preview_id, blocks=[], multi_detected=False,
             failed=True, failure_reason="未识别到完整题目",
@@ -73,7 +84,7 @@ def process_paste(inp: PasteInput) -> PasteResult:
         and not only.get("image_paths")
         and not only.get("formulas")
     ):
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+        _clear_dir_contents(tmp_dir)
         return PasteResult(
             preview_id=preview_id, blocks=[], multi_detected=False,
             failed=True, failure_reason="内容过短，无法识别为题目",

@@ -57,4 +57,30 @@ describe('isBigQuestion', () => {
     expect(isBigQuestion(r, GROUPS, '选出正确项\nA．甲  B．乙  C．丙  D．丁')).toBe(false)
     expect(isBigQuestion(r, GROUPS, '如图，求三角形面积。')).toBe(true)
   })
+
+  it('同卷重新编号时 paired_block_id 非空或含小问/求证的解答题优先判定为大题', () => {
+    const pairedRow: BigQRow = {
+      slot: 'question',
+      block: {
+        type: 'structured',
+        paper_id: 'P1',
+        original_number: 1,
+        paired_block_id: 'ans_1',
+        content_text: '已知函数 f(x)=x^2。',
+      },
+    }
+    expect(isBigQuestion(pairedRow, GROUPS)).toBe(true)
+
+    const proofRow: BigQRow = {
+      slot: 'question',
+      block: {
+        type: 'structured',
+        paper_id: 'P1',
+        original_number: 1,
+        paired_block_id: null,
+        content_text: '如图：\n（1）求证：AB=CD。',
+      },
+    }
+    expect(isBigQuestion(proofRow, GROUPS)).toBe(true)
+  })
 })

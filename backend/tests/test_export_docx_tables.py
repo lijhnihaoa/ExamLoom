@@ -160,3 +160,52 @@ def test_table_horizontal_merge_pdf_colspan():
     html = _render_html({"name": "测试"}, rows, effective_mode="per_question")
     assert '<td colspan="3">合并表头</td>' in html
     assert "<td>A</td><td>B</td><td>C</td>" in html
+
+
+def test_table_vertical_merge_docx_vmerge():
+    """cell_rowspans: [[2, 1], [0, 1]] 导出 DOCX 时应生成 w:vMerge restart/continue 且不重复写入被吞并格文字。"""
+    from docx.oxml.ns import qn
+
+    tables = json.dumps([{
+        "placeholder": "⟦T1⟧",
+        "rows": 2,
+        "cols": 2,
+        "cells": [["类别", "项目一"], ["不应重复", "项目二"]],
+        "cell_spans": [[1, 1], [1, 1]],
+        "cell_rowspans": [[2, 1], [0, 1]],
+    }], ensure_ascii=False)
+    rows = [_row("⟦T1⟧", tables_json=tables)]
+    body = render_docx({"name": "测试", "answer_display_mode": "per_question"}, rows)
+
+    doc = Document(BytesIO(body))
+    tbl = doc.tables[0]
+    trs = tbl._tbl.findall(qn("w:tr"))
+    top_vmerge = trs[0].findall(qn("w:tc"))[0].find(f".//{qn('w:vMerge')}")
+    bot_vmerge = trs[1].findall(qn("w:tc"))[0].find(f".//{qn('w:vMerge')}")
+    assert top_vmerge is not None and top_vmerge.get(qn("w:val")) == "restart"
+    assert bot_vmerge is not None and bot_vmerge.get(qn("w:val")) in (None, "continue")
+    assert tbl.rows[0].cells[0].text == "类别"
+    assert "不应重复" not in tbl.rows[0].cells[0].text
+    assert tbl.rows[0].cells[1].text == "项目一"
+    assert tbl.rows[1].cells[1].text == "项目二"
+
+
+def test_table_vertical_merge_pdf_rowspan():
+    """cell_rowspans 导出 PDF HTML 时应输出 rowspan='2' 且跳过 rowspan=0 的被吞并单元格。"""
+    from paper_splitter.exporters.pdf import _render_html
+
+    tables = json.dumps([{
+        "placeholder": "⟦T1⟧",
+        "rows": 2,
+        "cols": 2,
+        "cells": [["类别", "项目一"], ["不应重复", "项目二"]],
+        "cell_spans": [[1, 1], [1, 1]],
+        "cell_rowspans": [[2, 1], [0, 1]],
+    }], ensure_ascii=False)
+    rows = [_row("⟦T1⟧", tables_json=tables)]
+    html = _render_html({"name": "测试"}, rows, effective_mode="per_question")
+    assert '<td rowspan="2">类别</td>' in html
+    assert "<td>项目一</td>" in html
+    assert "<td>项目二</td>" in html
+    assert "不应重复" not in html
+

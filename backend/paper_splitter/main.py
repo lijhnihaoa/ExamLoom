@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from paper_splitter.config import load_config
 from paper_splitter.routers import health, papers
 from paper_splitter.routers import projects
 from paper_splitter.routers import blocks
@@ -60,10 +61,19 @@ def _extract_host(raw_host: str) -> str | None:
 
 def _allowed_hosts() -> set[str]:
     allowed = set(_DEFAULT_ALLOWED_HOSTS)
-    env_host = (os.environ.get("PAPER_SPLITTER_HOST") or "").strip()
-    if env_host and env_host != "*":
-        parsed = _extract_host(env_host)
-        if parsed:
+    for raw in (os.environ.get("PAPER_SPLITTER_HOST"),):
+        host = (raw or "").strip()
+        if host and host != "*":
+            parsed = _extract_host(host)
+            if parsed and parsed not in {"0.0.0.0", "::"}:
+                allowed.add(parsed)
+    try:
+        cfg_host = (load_config().server.host or "").strip()
+    except Exception:
+        cfg_host = ""
+    if cfg_host and cfg_host != "*":
+        parsed = _extract_host(cfg_host)
+        if parsed and parsed not in {"0.0.0.0", "::"}:
             allowed.add(parsed)
     return allowed
 
@@ -219,7 +229,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="织卷 ExamLoom", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:5173"],
+        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
         allow_methods=["*"],
         allow_headers=["*"],
     )

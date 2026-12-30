@@ -35,12 +35,54 @@ const mergedType = ref('essay')
 const mergedText = ref('')
 const mergedImages = ref<string[]>([])
 const mergedKeptIndices = ref<number[]>([])
+const mergedFormulas = ref<Record<string, unknown>[]>([])
+const mergedTables = ref<Record<string, unknown>[]>([])
 
 const activeDrafts = computed(() => drafts.value.filter(d => !d.excluded))
 
+function shiftPlaceholders(text: string, fOffset: number, tOffset: number): string {
+  if (!fOffset && !tOffset) return text
+  return text.replace(/⟦([FT])(\d+)⟧/g, (_, kind: string, numStr: string) => {
+    const idx = parseInt(numStr, 10)
+    return kind === 'F' ? `⟦F${idx + fOffset}⟧` : `⟦T${idx + tOffset}⟧`
+  })
+}
+
+function shiftTableCells(
+  table: Record<string, unknown>,
+  fOffset: number,
+  tOffset: number,
+): Record<string, unknown> {
+  if (!Array.isArray(table.cells)) return { ...table }
+  const remappedCells = table.cells.map(row =>
+    Array.isArray(row)
+      ? row.map(cell => (typeof cell === 'string' ? shiftPlaceholders(cell, fOffset, tOffset) : cell))
+      : row,
+  )
+  return { ...table, cells: remappedCells }
+}
+
 function syncMergedDraft() {
   const active = activeDrafts.value
-  mergedText.value = active.map(d => d.editedText).join('\n\n')
+  let fOffset = 0
+  let tOffset = 0
+  const textParts: string[] = []
+  const formulasAcc: Record<string, unknown>[] = []
+  const tablesAcc: Record<string, unknown>[] = []
+
+  for (const d of active) {
+    const draftFormulas = Array.isArray(d.formulas) ? d.formulas : []
+    const draftTables = Array.isArray(d.tables) ? d.tables : []
+    textParts.push(shiftPlaceholders(d.editedText, fOffset, tOffset))
+    for (const f of draftFormulas) formulasAcc.push(f)
+    for (const t of draftTables) tablesAcc.push(shiftTableCells(t, fOffset, tOffset))
+    fOffset += draftFormulas.length
+    tOffset += draftTables.length
+  }
+
+  mergedText.value = textParts.join('\n\n')
+  mergedFormulas.value = formulasAcc
+  mergedTables.value = tablesAcc
   mergedImages.value = active.flatMap(d =>
     d.keptImageIndices.map(i => d.image_paths[i]).filter((p): p is string => Boolean(p))
   )
@@ -97,13 +139,15 @@ async function onConfirm() {
         return
       }
       const finalImages = mergedImages.value.filter((_, i) => mergedKeptIndices.value.includes(i))
-      // 构造合成草稿并汇总所有未排除草稿的保留图片路径（全部位于本次 scratch_tmp/<preview_id>/ 内）
+      // 构造合成草稿并汇总所有未排除草稿的保留图片、公式与表格元数据（全部位于本次 scratch_tmp/<preview_id>/ 内）
       draftsPayload = [{
         draft_index: 0,
         type: mergedType.value as PasteDraft['type'],
         content_text: mergedText.value,
         image_paths: finalImages,
         stripped_number: null,
+        formulas: mergedFormulas.value,
+        tables: mergedTables.value,
       }]
       selected = [{
         draft_index: 0,

@@ -1,5 +1,8 @@
 import argparse
+import socket
 import sys
+import threading
+import time
 import webbrowser
 
 import uvicorn
@@ -29,16 +32,61 @@ def _list_all_paper_ids(engine) -> list[str]:
         return [p.id for p in s.query(Paper).order_by(Paper.id).all()]
 
 
+def _connect_host(host: str) -> str:
+    stripped = host.strip()
+    if stripped == "0.0.0.0":
+        return "127.0.0.1"
+    if stripped == "::":
+        return "::1"
+    return stripped
+
+
+def _format_url(host: str, port: int) -> str:
+    connect_host = _connect_host(host)
+    if ":" in connect_host and not connect_host.startswith("["):
+        return f"http://[{connect_host}]:{port}"
+    return f"http://{connect_host}:{port}"
+
+
+def _wait_and_open_browser(
+    host: str,
+    port: int,
+    *,
+    url: str | None = None,
+    open_fn=webbrowser.open,
+    timeout: float = 15.0,
+    interval: float = 0.1,
+    connect_fn=socket.create_connection,
+) -> bool:
+    """轮询等待服务端口就绪后再打开浏览器，避免 CLI 冷启动白屏竞态。"""
+    target_host = _connect_host(host)
+    target_url = url or _format_url(host, port)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with connect_fn((target_host, port), timeout=0.2):
+                open_fn(target_url)
+                return True
+        except OSError:
+            time.sleep(interval)
+    return False
+
+
 def _serve(reload: bool = False) -> None:
     home = data_home()
     home.mkdir(parents=True, exist_ok=True)
     run_db_migrations(db_path=home / "paper_splitter.db")
     cfg = load_config()
-    url = f"http://{cfg.server.host}:{cfg.server.port}"
+    url = _format_url(cfg.server.host, cfg.server.port)
     print(f"ExamLoom starting on {url}" + (" (reload)" if reload else ""))
     # reload 模式下不自动开浏览器：reloader 会父子双进程,避免开两次
     if cfg.server.auto_open_browser and not reload:
-        webbrowser.open(url)
+        threading.Thread(
+            target=_wait_and_open_browser,
+            args=(cfg.server.host, cfg.server.port),
+            kwargs={"url": url},
+            daemon=True,
+        ).start()
     uvicorn.run(
         "paper_splitter.main:create_app",
         factory=True,

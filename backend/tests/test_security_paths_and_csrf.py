@@ -506,3 +506,60 @@ def test_xslt_concurrent_thread_safety_and_access_control():
     # 确认两个 XSLT 模块均使用模块级 Lock 保护
     assert hasattr(omml_mod, "_XSLT_LOCK") and hasattr(omml_mod._XSLT_LOCK, "acquire")
     assert hasattr(mtef_xslt, "_XSLT_LOCK") and hasattr(mtef_xslt._XSLT_LOCK, "acquire")
+
+
+# ---------------------------------------------------------------------------
+# 7. config.yaml server.host 联动白名单、127.0.0.1:5173 CORS 与 delete_block ID 校验
+# ---------------------------------------------------------------------------
+
+
+def test_config_yaml_server_host_allowed_and_cors_127_5173(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAPER_SPLITTER_HOME", str(tmp_path))
+    monkeypatch.delenv("PAPER_SPLITTER_HOST", raising=False)
+    (tmp_path / "config.yaml").write_text(
+        'server:\n  host: "192.168.10.88"\n  port: 4100\n',
+        encoding="utf-8",
+    )
+
+    with TestClient(create_app()) as client:
+        r_get = client.get(
+            "/api/papers",
+            headers={"Host": "192.168.10.88:4100"},
+        )
+        assert r_get.status_code == 200
+
+        r_post = client.post(
+            "/api/projects",
+            json={"name": "LAN项目"},
+            headers={
+                "Host": "192.168.10.88:4100",
+                "Origin": "http://192.168.10.88:4100",
+            },
+        )
+        assert r_post.status_code == 201
+
+        r_evil = client.get(
+            "/api/papers",
+            headers={"Host": "evil.attacker.com"},
+        )
+        assert r_evil.status_code == 403
+
+        r_cors = client.options(
+            "/api/papers",
+            headers={
+                "Host": "127.0.0.1:4100",
+                "Origin": "http://127.0.0.1:5173",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert r_cors.status_code == 200
+        assert r_cors.headers.get("access-control-allow-origin") == "http://127.0.0.1:5173"
+
+
+def test_delete_block_rejects_unsafe_id(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAPER_SPLITTER_HOME", str(tmp_path))
+    with TestClient(create_app()) as client:
+        for bad_id in ("%2e%2e", "..%5cpapers", "foo..bar"):
+            r = client.delete(f"/api/blocks/{bad_id}")
+            assert r.status_code == 400, f"bid={bad_id!r} expected 400, got {r.status_code}"
+

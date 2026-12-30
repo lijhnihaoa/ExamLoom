@@ -153,6 +153,7 @@ def _tables_meta(raw: str | None) -> list[dict]:
         'cols': i.get('cols', 0),
         'cells': i.get('cells', []),
         'cell_spans': i.get('cell_spans', []),
+        'cell_rowspans': i.get('cell_rowspans', []),
     } for i in items if isinstance(i, dict)]
 
 

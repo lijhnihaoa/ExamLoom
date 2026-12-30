@@ -53,11 +53,17 @@ def is_big_question(
     original_number: int | None,
     answer_groups: list[AnswerGroupForCheck],
     content_text: str | None = None,
+    paired_block_id: str | None = None,
 ) -> bool:
     if slot != "question":
         return False
     if block_type in ("section_header", "choice", "fill"):
         return False
+    # 同卷多部分重新编号时，已配对独立解答块或含小问/求证特征的解答题优先判为大题
+    if paired_block_id:
+        return True
+    if content_text and _SUB_OR_PROOF_RE.search(content_text) and not _looks_like_objective_text(content_text):
+        return True
     paper_groups = [g for g in answer_groups if g.paper_id == paper_id]
     if not paper_groups:
         if content_text and _looks_like_objective_text(content_text):
