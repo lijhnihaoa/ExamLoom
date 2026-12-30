@@ -230,10 +230,20 @@ def _convert_one(el: etree._Element) -> list[etree._Element]:
     raise UnsupportedMathML(f"未覆盖元素: {tag}")
 
 
+def _safe_xml_parser() -> etree.XMLParser:
+    return etree.XMLParser(resolve_entities=False, no_network=True)
+
+
 def _strip_mathml_ns(xml: str) -> etree._Element:
     """解析 MathML 字符串为根元素。库里存的 mathml 可能不带命名空间，统一按
     localname 处理，所以这里不依赖命名空间。"""
-    return etree.fromstring(xml.encode("utf-8") if isinstance(xml, str) else xml)
+    raw = xml.encode("utf-8") if isinstance(xml, str) else xml
+    root = etree.fromstring(raw, parser=_safe_xml_parser())
+    if root.getroottree().docinfo.doctype or any(
+        isinstance(n, etree._Entity) for n in root.iter()
+    ):
+        raise UnsupportedMathML("禁止 DOCTYPE 或外部/自定义实体引用")
+    return root
 
 
 def mathml_to_omml(mathml_xml: str) -> etree._Element | None:

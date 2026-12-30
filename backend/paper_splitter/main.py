@@ -1,10 +1,12 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 import asyncio
 import os
 import time
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from paper_splitter.routers import health, papers
@@ -18,6 +20,73 @@ from paper_splitter.services.parse_queue import ParseQueue
 from paper_splitter.services.scratch_tmp import cleanup_expired
 from paper_splitter.db import session_scope
 from paper_splitter.models.paper import Paper
+
+
+_DEFAULT_ALLOWED_HOSTS = frozenset({
+    "127.0.0.1",
+    "localhost",
+    "::1",
+    "[::1]",
+    "testserver",
+})
+_UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def _extract_host(raw_host: str) -> str | None:
+    """从 Host 头提取去端口后的小写主机名（兼容 IPv6 方括号语法）。"""
+    host = raw_host.strip().lower()
+    if not host or any(ch in host for ch in ("/", "\\", "@", " ", "\t", ",")):
+        return None
+    if host.startswith("["):
+        end = host.find("]")
+        if end == -1:
+            return None
+        ipv6 = host[1:end]
+        rest = host[end + 1:]
+        if rest:
+            if not rest.startswith(":") or not rest[1:].isdigit():
+                return None
+        return ipv6
+    if host.count(":") > 1:
+        return host
+    if ":" in host:
+        name, port = host.split(":", 1)
+        if not name or not port.isdigit():
+            return None
+        return name
+    return host
+
+
+def _allowed_hosts() -> set[str]:
+    allowed = set(_DEFAULT_ALLOWED_HOSTS)
+    env_host = (os.environ.get("PAPER_SPLITTER_HOST") or "").strip()
+    if env_host and env_host != "*":
+        parsed = _extract_host(env_host)
+        if parsed:
+            allowed.add(parsed)
+    return allowed
+
+
+def _is_allowed_origin(raw_origin: str, allowed_hosts: set[str]) -> bool:
+    """校验 Origin 头是否属于允许的本地源。"""
+    origin = raw_origin.strip()
+    if not origin or origin.lower() == "null":
+        return False
+    if origin.lower() == "testserver":
+        return True
+    try:
+        parts = urlsplit(origin)
+        _ = parts.port  # 触发非法端口 ValueError
+    except ValueError:
+        return False
+    if parts.scheme.lower() not in {"http", "https"}:
+        return False
+    if parts.username or parts.password or parts.path or parts.query or parts.fragment:
+        return False
+    hostname = (parts.hostname or "").lower()
+    if not hostname or hostname in {"0.0.0.0", "::"}:
+        return False
+    return hostname in allowed_hosts
 
 
 def _frontend_dist() -> Path:
@@ -85,6 +154,29 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def local_security_middleware(request: Request, call_next):
+        allowed = _allowed_hosts()
+        host_headers = request.headers.getlist("host")
+        if len(host_headers) != 1:
+            return JSONResponse({"detail": "Forbidden host"}, status_code=403)
+        req_host = _extract_host(host_headers[0])
+        if not req_host or req_host not in allowed:
+            return JSONResponse({"detail": "Forbidden host"}, status_code=403)
+
+        if request.method.upper() in _UNSAFE_METHODS:
+            origin_headers = request.headers.getlist("origin")
+            if origin_headers:
+                if len(origin_headers) != 1 or not _is_allowed_origin(origin_headers[0], allowed):
+                    return JSONResponse({"detail": "Forbidden origin"}, status_code=403)
+            else:
+                sec_fetch_site = request.headers.get("sec-fetch-site", "").strip().lower()
+                if sec_fetch_site == "cross-site":
+                    return JSONResponse({"detail": "Forbidden origin"}, status_code=403)
+
+        return await call_next(request)
+
     app.include_router(health.router)
     app.include_router(papers.router)
     app.include_router(projects.router)

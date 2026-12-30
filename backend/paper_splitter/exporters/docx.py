@@ -320,7 +320,14 @@ def _insert_formula(paragraph, meta: dict, doc, counter) -> None:
             paragraph._p.append(omath)
             return
 
-    elem = etree.fromstring(meta['xml'])
+    raw_xml = meta['xml']
+    raw_bytes = raw_xml.encode("utf-8") if isinstance(raw_xml, str) else raw_xml
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    elem = etree.fromstring(raw_bytes, parser=parser)
+    if elem.getroottree().docinfo.doctype or any(
+        isinstance(n, etree._Entity) for n in elem.iter()
+    ):
+        raise ValueError("Formula XML contains unsafe DOCTYPE or entity reference")
 
     # 旧 rId → 新 rId
     rid_map: dict[str, str] = {}

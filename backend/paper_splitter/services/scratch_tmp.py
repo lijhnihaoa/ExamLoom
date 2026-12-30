@@ -8,7 +8,11 @@ confirm 时把保留的图片移到正式 blocks 目录；其他文件随 cleanu
 import shutil
 import time
 from pathlib import Path
-from paper_splitter.services.paths import data_home
+from paper_splitter.services.paths import (
+    data_home,
+    safe_subpath,
+    validate_safe_id,
+)
 
 
 def _scratch_root() -> Path:
@@ -17,14 +21,15 @@ def _scratch_root() -> Path:
     return d
 
 
+def tmp_dir_path(preview_id: str) -> Path:
+    validate_safe_id(preview_id)
+    return safe_subpath(_scratch_root(), preview_id)
+
+
 def create_tmp_dir(preview_id: str) -> Path:
-    d = _scratch_root() / preview_id
+    d = tmp_dir_path(preview_id)
     d.mkdir(parents=True, exist_ok=True)
     return d
-
-
-def tmp_dir_path(preview_id: str) -> Path:
-    return _scratch_root() / preview_id
 
 
 def cleanup_tmp_dir(preview_id: str) -> None:

@@ -12,7 +12,12 @@ from paper_splitter.db import Base, make_engine, session_scope
 from paper_splitter.models.paper import Paper
 from paper_splitter.models.block import Block
 from paper_splitter.models.project_block import ProjectBlock
-from paper_splitter.services.paths import paper_dir, data_home
+from paper_splitter.services.paths import (
+    UnsafePathError,
+    data_home,
+    paper_dir,
+    paper_dir_path,
+)
 from paper_splitter.services.progress import bus
 from paper_splitter.services.hashing import sha256_file
 from paper_splitter.services.image_sizing import inline_img_height_em
@@ -134,14 +139,14 @@ async def upload(
         else:
             if old is not None and old.status == "failed":
                 # 4b. 删旧 failed 行；其目录留到 session 提交后再清理
-                cleanup_dirs.append(paper_dir(old.id))
+                cleanup_dirs.append(paper_dir_path(old.id))
                 s.delete(old)
 
             # 4c. 新建
             p = Paper(
                 id=pid,
                 filename=file.filename or "unnamed",
-                file_path=str(dst.relative_to(data_home())),
+                file_path=str(dst.relative_to(data_home().resolve())),
                 file_type=file_type,
                 status="queued",
                 content_hash=h,
@@ -192,13 +197,16 @@ def get_paper(pid: str, engine=Depends(get_engine)):
 def delete_paper(pid: str, engine=Depends(get_engine)):
     if pid == "scratchpad":
         raise HTTPException(400, "散题集不能删除")
+    try:
+        d = paper_dir_path(pid)
+    except UnsafePathError:
+        raise HTTPException(400, "非法试卷 ID")
     with session_scope(engine) as s:
         p = s.get(Paper, pid)
         if not p:
             raise HTTPException(404)
         s.delete(p)
     # 删除文件目录
-    d = paper_dir(pid)
     if d.exists():
         shutil.rmtree(d, ignore_errors=True)
     return Response(status_code=204)

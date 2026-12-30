@@ -14,7 +14,12 @@ from paper_splitter.services.paste_pipeline import process_paste, PasteInput
 from paper_splitter.services.scratch_tmp import (
     tmp_dir_path, cleanup_tmp_dir,
 )
-from paper_splitter.services.paths import paper_dir, data_home
+from paper_splitter.services.paths import (
+    UnsafePathError,
+    data_home,
+    paper_dir,
+    safe_subpath,
+)
 
 
 router = APIRouter(prefix="/api/papers/scratchpad/paste")
@@ -60,11 +65,53 @@ class ConfirmBody(BaseModel):
     selected_blocks: list[ConfirmBlock]
 
 
+def _resolve_draft_image(home_resolved: Path, tmp_resolved: Path, src_rel: object) -> Path:
+    """校验草稿图片路径必须位于当前 preview 的 scratch_tmp/<preview_id>/ 目录内。"""
+    if not isinstance(src_rel, str):
+        raise HTTPException(400, "非法图片路径")
+    try:
+        src = safe_subpath(home_resolved, src_rel)
+    except UnsafePathError:
+        raise HTTPException(400, "非法图片路径")
+    if src == tmp_resolved or not src.is_relative_to(tmp_resolved):
+        raise HTTPException(400, "非法图片路径")
+    raw_candidate = home_resolved / src_rel
+    if raw_candidate.is_symlink():
+        raise HTTPException(400, "非法图片路径")
+    return src
+
+
 @router.post("/confirm")
 def confirm(body: ConfirmBody, engine=Depends(get_engine)):
-    tmp_dir = tmp_dir_path(body.preview_id)
+    try:
+        tmp_dir = tmp_dir_path(body.preview_id)
+    except UnsafePathError:
+        raise HTTPException(400, "非法路径或 preview_id")
     if not tmp_dir.exists():
         raise HTTPException(400, "preview_id 无效或已过期")
+
+    home = data_home().resolve()
+    tmp_resolved = tmp_dir.resolve()
+
+    # 预校验所有待处理图片路径，防止半途越界导致部分文件被移动或写入脏数据
+    resolved_plan: list[tuple[ConfirmBlock, list[Path]]] = []
+    for cb in body.selected_blocks:
+        if cb.draft_index < 0 or cb.draft_index >= len(body.drafts):
+            continue
+        draft = body.drafts[cb.draft_index]
+        if not isinstance(draft, dict):
+            raise HTTPException(400, "非法草稿结构")
+        draft_images = draft.get("image_paths", []) or []
+        if not isinstance(draft_images, list):
+            raise HTTPException(400, "非法图片路径")
+        for raw_img in draft_images:
+            _resolve_draft_image(home, tmp_resolved, raw_img)
+        kept_srcs: list[Path] = []
+        for idx in cb.keep_image_indices:
+            if idx < 0 or idx >= len(draft_images):
+                continue
+            kept_srcs.append(_resolve_draft_image(home, tmp_resolved, draft_images[idx]))
+        resolved_plan.append((cb, kept_srcs))
 
     created_ids: list[str] = []
 
@@ -81,23 +128,13 @@ def confirm(body: ConfirmBody, engine=Depends(get_engine)):
         blocks_root = scratch_paper_dir / "blocks"
         blocks_root.mkdir(parents=True, exist_ok=True)
 
-        home = data_home()
-
-        for cb in body.selected_blocks:
-            if cb.draft_index < 0 or cb.draft_index >= len(body.drafts):
-                continue
-            draft = body.drafts[cb.draft_index]
+        for cb, kept_srcs in resolved_plan:
             block_id = str(ULID())
             block_d = blocks_root / block_id
             block_d.mkdir(parents=True, exist_ok=True)
 
             image_paths_kept: list[str] = []
-            draft_images: list[str] = draft.get("image_paths", []) or []
-            for idx in cb.keep_image_indices:
-                if idx < 0 or idx >= len(draft_images):
-                    continue
-                src_rel = draft_images[idx]
-                src = home / src_rel
+            for src in kept_srcs:
                 if not src.exists():
                     continue
                 dst = block_d / Path(src.name).name
@@ -122,11 +159,17 @@ def confirm(body: ConfirmBody, engine=Depends(get_engine)):
             ))
             created_ids.append(block_id)
 
-    cleanup_tmp_dir(body.preview_id)
+    try:
+        cleanup_tmp_dir(body.preview_id)
+    except UnsafePathError:
+        raise HTTPException(400, "非法路径或 preview_id")
     return {"created_block_ids": created_ids}
 
 
 @router.delete("/preview/{preview_id}", status_code=204)
 def delete_preview(preview_id: str):
-    cleanup_tmp_dir(preview_id)
+    try:
+        cleanup_tmp_dir(preview_id)
+    except UnsafePathError:
+        raise HTTPException(400, "非法路径或 preview_id")
     return Response(status_code=204)
