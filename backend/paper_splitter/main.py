@@ -14,11 +14,12 @@ from paper_splitter.routers import projects
 from paper_splitter.routers import blocks
 from paper_splitter.routers import paste
 from paper_splitter.routers.papers import get_engine
-from paper_splitter.services.paths import data_home
+from paper_splitter.services.paths import UnsafePathError, data_home, resolve_media_path
 from paper_splitter.services.formula_preview import CONCURRENCY, _SOFFICE_BATCH_SIZE
 from paper_splitter.services.parse_queue import ParseQueue
 from paper_splitter.services.scratch_tmp import cleanup_expired
 from paper_splitter.db import dispose_engine, session_scope
+from paper_splitter.models.block import Block
 from paper_splitter.models.paper import Paper
 
 
@@ -114,6 +115,54 @@ def _ensure_scratchpad(engine) -> None:
             ))
 
 
+_TERMINAL_PAPER_STATES = ("done", "failed", "ready")
+
+
+def _scan_and_reset_incomplete_papers(engine) -> list[tuple[str, Path]]:
+    """启动自愈：扫描残留非终态试卷，原文件存在则重置待续跑，缺失则标 failed。"""
+    to_requeue: list[tuple[str, Path]] = []
+    now = int(time.time())
+    with session_scope(engine) as s:
+        rows = (
+            s.query(Paper)
+            .filter(Paper.id != "scratchpad", Paper.status.notin_(_TERMINAL_PAPER_STATES))
+            .all()
+        )
+        for p in rows:
+            src: Path | None = None
+            try:
+                candidate = resolve_media_path(p.file_path)
+                if candidate.is_file():
+                    src = candidate
+            except UnsafePathError:
+                src = None
+
+            if src is not None:
+                # 清理崩溃前可能已落库的半成品块，避免续跑重复插入导致题块翻倍
+                s.query(Block).filter_by(paper_id=p.id).update(
+                    {Block.paired_block_id: None}, synchronize_session=False,
+                )
+                s.query(Block).filter_by(paper_id=p.id).delete(synchronize_session=False)
+                p.status = "queued"
+                p.progress = 0
+                p.stage_message = "queued"
+                p.error_message = None
+                p.updated_at = now
+                to_requeue.append((p.id, src))
+            else:
+                p.status = "failed"
+                p.stage_message = "failed"
+                p.error_message = "服务重启时原卷文件缺失，请重新上传"
+                p.updated_at = now
+    return to_requeue
+
+
+async def _recover_incomplete_papers(engine, queue: ParseQueue) -> None:
+    to_requeue = await asyncio.to_thread(_scan_and_reset_incomplete_papers, engine)
+    for pid, src in to_requeue:
+        await queue.enqueue(pid, src)
+
+
 def create_app() -> FastAPI:
     print(
         f"[paper_splitter] soffice concurrency={CONCURRENCY} "
@@ -136,6 +185,7 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        await _recover_incomplete_papers(get_engine(), queue)
         queue.start()
         cleanup_task = asyncio.create_task(_scratch_cleanup_loop())
         try:

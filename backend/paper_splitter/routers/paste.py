@@ -1,4 +1,5 @@
 """粘贴新题 API：preview / confirm / delete preview。"""
+import asyncio
 import copy
 import json
 import re
@@ -11,6 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import select, func
 from ulid import ULID
 
+from paper_splitter import config as app_config
 from paper_splitter.db import session_scope
 from paper_splitter.models.block import Block
 from paper_splitter.models.paper import Paper
@@ -55,6 +57,26 @@ def _preview_confirm_lock(key: str):
                 _confirm_locks[key] = (cur_lock, cur_refs - 1)
 
 
+_UPLOAD_CHUNK = 1 << 20
+
+
+async def _read_upload_limited(
+    upload: UploadFile,
+    max_bytes: int,
+    label: str,
+) -> bytes:
+    """分块读取上传内容，超过 max_bytes 立即中止并返回 HTTP 413。"""
+    buf = bytearray()
+    while True:
+        chunk = await upload.read(_UPLOAD_CHUNK)
+        if not chunk:
+            break
+        if len(buf) + len(chunk) > max_bytes:
+            raise HTTPException(413, f"{label}超过大小上限")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
 @router.post("/preview")
 async def preview(
     mode: str = Form(...),
@@ -63,13 +85,30 @@ async def preview(
     images: list[UploadFile] = File(default=[]),
     file: UploadFile | None = File(None),
 ):
-    image_blobs = [await img.read() for img in images]
-    docx_blob = await file.read() if file is not None else None
+    max_file_mb = app_config.load_config().parser.max_file_mb
+    max_bytes = max_file_mb * 1024 * 1024
 
-    result = process_paste(PasteInput(
-        mode=mode, html=html, text=text,
-        images=image_blobs, docx_file=docx_blob,
-    ))
+    image_blobs: list[bytes] = []
+    img_total = 0
+    for img in images:
+        remaining = max_bytes - img_total
+        blob = await _read_upload_limited(img, remaining, f"图片总量（上限 {max_file_mb} MB）")
+        img_total += len(blob)
+        image_blobs.append(blob)
+
+    docx_blob = (
+        await _read_upload_limited(file, max_bytes, f"上传文件（上限 {max_file_mb} MB）")
+        if file is not None
+        else None
+    )
+
+    result = await asyncio.to_thread(
+        process_paste,
+        PasteInput(
+            mode=mode, html=html, text=text,
+            images=image_blobs, docx_file=docx_blob,
+        ),
+    )
     return {
         "preview_id": result.preview_id,
         "blocks": [

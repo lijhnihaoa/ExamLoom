@@ -1193,9 +1193,11 @@ def _crop_inline_img(png_path: Path, wmf_bbox: dict | None,
 def _batch_wmf_to_png(blocks: list[ParsedBlock]) -> None:
     """把 blocks 里 image_path 及 inline_img formula 引用的 .wmf/.emf 批量转 PNG。
 
-    一次 soffice 调用覆盖所有需要转的文件,~110ms/张。转换失败的保留原文件不阻塞解析。
+    统一通过 soffice_runner 调用：遵守全局信号量、无头环境变量与进程树超时管控。
+    转换失败的保留原文件不阻塞解析。
     """
-    import os, shutil, subprocess, tempfile
+    import shutil
+    import subprocess
     wmf_srcs: list[Path] = []
     for b in blocks:
         if b.image_path:
@@ -1215,8 +1217,13 @@ def _batch_wmf_to_png(blocks: list[ParsedBlock]) -> None:
     if not wmf_srcs:
         return
 
-    from paper_splitter.services.formula_preview import _resolve_soffice
-    soffice = _resolve_soffice()
+    from paper_splitter.services import formula_preview
+    from paper_splitter.services.soffice_runner import (
+        resolve_soffice,
+        run_soffice,
+        temp_soffice_dir,
+    )
+    soffice = resolve_soffice()
     if soffice is None:
         return
 
@@ -1234,30 +1241,24 @@ def _batch_wmf_to_png(blocks: list[ParsedBlock]) -> None:
                     inline_srcs[Path(pp)] = f.get('wmf_bbox')
 
     conversions: dict[Path, Path] = {}
-    for outdir, srcs in by_dir.items():
-        with tempfile.TemporaryDirectory(dir=outdir) as tmp:
-            lo_home = Path(tmp) / "lo-home"
-            lo_home.mkdir(parents=True, exist_ok=True)
-            env = os.environ.copy()
-            env.update({
-                "HOME": str(lo_home),
-                "XDG_CONFIG_HOME": str(lo_home / ".config"),
-                "XDG_CACHE_HOME": str(lo_home / ".cache"),
-            })
+    for _outdir, srcs in by_dir.items():
+        with temp_soffice_dir(prefix="examl_word_wmf_") as tmp:
             try:
-                subprocess.run(
-                    [soffice, f'-env:UserInstallation={lo_home.resolve().as_uri()}',
-                     '--headless', '--convert-to', 'png',
-                     '--outdir', str(tmp), *[str(s) for s in srcs]],
-                    check=True, capture_output=True, timeout=300, env=env,
+                run_soffice(
+                    soffice,
+                    "png",
+                    srcs,
+                    outdir=tmp,
+                    timeout=300,
+                    lock=formula_preview.soffice_global_lock,
                 )
-            except subprocess.SubprocessError:
+            except (subprocess.SubprocessError, OSError):
                 continue
             for s in srcs:
-                raw = Path(tmp) / f"{s.stem}.png"
+                raw = tmp / f"{s.stem}.png"
                 if raw.exists():
                     dst = s.with_suffix('.png')
-                    shutil.move(str(raw), str(dst))
+                    shutil.copy2(str(raw), str(dst))
                     s.unlink(missing_ok=True)
                     if s in inline_srcs:
                         _crop_inline_img(dst, inline_srcs[s])

@@ -183,3 +183,70 @@ def test_reparse_deletes_mutually_paired_orphans(tmp_path, monkeypatch):
     with session_scope(engine) as s:
         assert s.query(Block).filter_by(id="ORPHAN_Q").first() is None
         assert s.query(Block).filter_by(id="ORPHAN_A").first() is None
+
+
+def test_reparse_recomputes_media_status_and_cleans_orphan_media(tmp_path, monkeypatch):
+    """重解析后：media_status 从 pending/failed 重算为 ready，且旧无引用媒体文件被清理。"""
+    monkeypatch.setenv("PAPER_SPLITTER_HOME", str(tmp_path))
+    paper_id = "01TESTREPARSEMEDIA0001"
+    pdir = tmp_path / "papers" / paper_id
+    blocks_dir = pdir / "blocks"
+    formulas_dir = pdir / "formulas"
+    preview_dir = formulas_dir / "preview"
+    blocks_dir.mkdir(parents=True)
+    preview_dir.mkdir(parents=True)
+    docx_path = pdir / "original.docx"
+    _make_docx_with_superscript(docx_path)
+
+    stale_block_img = blocks_dir / "stale_block.png"
+    stale_block_img.write_bytes(b"old-block-img")
+    stale_wmf = formulas_dir / "stale_formula.wmf"
+    stale_wmf.write_bytes(b"old-wmf")
+    stale_preview = preview_dir / "stale_formula.png"
+    stale_preview.write_bytes(b"old-preview")
+
+    engine = _setup_engine(tmp_path)
+    _seed_paper_with_old_blocks(engine, paper_id, docx_path, old_blocks=[
+        {
+            "id": "OLD_Q21_PENDING",
+            "region": "question",
+            "type": "structured",
+            "original_number": 21,
+            "order_in_region": 4,
+            "content_json": "old",
+            "image_path": str(stale_block_img),
+            "confidence": 1.0,
+            "media_status": "pending",
+            "missing_media_count": 1,
+            "media_error": "pending_before",
+        },
+        {
+            "id": "OLD_A21_FAILED",
+            "region": "answer",
+            "type": "structured",
+            "original_number": 21,
+            "order_in_region": 1,
+            "content_json": "old",
+            "confidence": 1.0,
+            "media_status": "failed",
+            "missing_media_count": 2,
+            "media_error": "old_failure",
+        },
+    ])
+
+    from paper_splitter.services.reparse import reparse_paper
+    reparse_paper(engine, paper_id)
+
+    with session_scope(engine) as s:
+        q = s.query(Block).filter_by(id="OLD_Q21_PENDING").one()
+        a = s.query(Block).filter_by(id="OLD_A21_FAILED").one()
+        assert q.media_status == "ready"
+        assert q.missing_media_count == 0
+        assert q.media_error is None
+        assert a.media_status == "ready"
+        assert a.missing_media_count == 0
+        assert a.media_error is None
+
+    assert not stale_block_img.exists()
+    assert not stale_wmf.exists()
+    assert not stale_preview.exists()

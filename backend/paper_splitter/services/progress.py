@@ -1,19 +1,23 @@
 import asyncio
-from collections import defaultdict
 
 
 class ProgressBus:
     def __init__(self):
-        self._subs: dict[str, list[asyncio.Queue]] = defaultdict(list)
+        self._subs: dict[str, list[asyncio.Queue]] = {}
 
     def subscribe(self, paper_id: str) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue(maxsize=256)
-        self._subs[paper_id].append(q)
+        self._subs.setdefault(paper_id, []).append(q)
         return q
 
     def unsubscribe(self, paper_id: str, q: asyncio.Queue) -> None:
-        if q in self._subs[paper_id]:
-            self._subs[paper_id].remove(q)
+        subs = self._subs.get(paper_id)
+        if not subs:
+            return
+        if q in subs:
+            subs.remove(q)
+        if not subs:
+            self._subs.pop(paper_id, None)
 
     async def publish(self, paper_id: str, event: dict) -> None:
         for q in list(self._subs.get(paper_id, [])):

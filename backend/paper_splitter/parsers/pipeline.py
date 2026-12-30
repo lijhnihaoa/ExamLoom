@@ -1,8 +1,10 @@
 import asyncio
 import json
 import logging
+import shutil
 import time
 from pathlib import Path
+from typing import Callable
 from ulid import ULID
 from paper_splitter.db import session_scope
 from paper_splitter.models.paper import Paper
@@ -13,7 +15,7 @@ from paper_splitter.parsers.pdf_text import parse_pdf_text
 from paper_splitter.parsers.pdf_scan import parse_pdf_scan
 from paper_splitter.parsers.scoring import score_block, verdict
 from paper_splitter.services.progress import bus
-from paper_splitter.services.paths import paper_dir
+from paper_splitter.services.paths import UnsafePathError, paper_dir_path
 from paper_splitter.services.formula_preview import (
     ensure_previews_for_paper,
     ensure_previews_for_wmfs,
@@ -28,15 +30,19 @@ from paper_splitter.services.media_status import (
 _timing_log = logging.getLogger("paper_splitter.pipeline.timing")
 
 
-async def parse_and_store(engine, paper_id: str, src: Path) -> None:
+async def parse_and_store(
+    engine,
+    paper_id: str,
+    src: Path,
+    should_cancel: Callable[[], bool] | None = None,
+) -> None:
     """串联 sniffer → 解析器 → 打分 → 分阶段入库/预览；发布 progress/SSE 事件。
 
     设计要点：
-    - sync parser / 公式预览（CPU-bound、外部进程）通过 asyncio.to_thread 跑，
-      不阻塞 event loop —— 让 worker 真正并发，HTTP handler 也能继续响应
-    - 每个 stage 的 _publish 之后立即把 stage 写到 DB 的 Paper.status / progress /
-      stage_message —— 让 SSE late subscribers 即使丢了 events，连上时也能从
-      DB 取到当前 stage（papers.py SSE handler 负责 replay）
+    - 同步 IO / 解析 / 入库 / 公式预览全部通过 asyncio.to_thread 跑，不阻塞 event loop
+    - 每个阶段严格先写 DB 状态（_set_stage）再 _publish SSE 事件，保证客户端收到事件
+      立即回查 API 时读到的永远是已落盘的新状态
+    - 关键阶段边界检查取消标记或 Paper 是否已删，防止删卷后继续写出孤儿目录
     """
     t_pipeline = time.perf_counter()
     t_structure = t_pipeline
@@ -48,19 +54,27 @@ async def parse_and_store(engine, paper_id: str, src: Path) -> None:
     first_usable_blocks_ms = 0
     all_media_ready_ms = 0
 
-    await _publish(paper_id, "progress", stage="extracting", progress=5)
+    if await _check_aborted(engine, paper_id, should_cancel):
+        _cleanup_paper_dir(paper_id)
+        return
+
     await _set_stage(engine, paper_id, "extracting", 5)
+    await _publish(paper_id, "progress", stage="extracting", progress=5)
     try:
-        ftype = sniff(src)
+        ftype = await asyncio.to_thread(sniff, src)
     except Exception as e:
         await _fail(engine, paper_id, f"sniff_failed:{e}")
         return
 
-    out_dir = paper_dir(paper_id) / "blocks"
+    if await _check_aborted(engine, paper_id, should_cancel):
+        _cleanup_paper_dir(paper_id)
+        return
+
+    out_dir = paper_dir_path(paper_id) / "blocks"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    await _publish(paper_id, "progress", stage="splitting", progress=30)
     await _set_stage(engine, paper_id, "splitting", 30)
+    await _publish(paper_id, "progress", stage="splitting", progress=30)
     try:
         if ftype == "docx":
             parsed = await asyncio.to_thread(parse_word, src, out_dir=out_dir)
@@ -69,7 +83,14 @@ async def parse_and_store(engine, paper_id: str, src: Path) -> None:
         else:
             parsed = await asyncio.to_thread(parse_pdf_scan, src, out_dir)
     except Exception as e:
+        if await _check_aborted(engine, paper_id, should_cancel):
+            _cleanup_paper_dir(paper_id)
+            return
         await _fail(engine, paper_id, str(e))
+        return
+
+    if await _check_aborted(engine, paper_id, should_cancel):
+        _cleanup_paper_dir(paper_id)
         return
 
     # 打分 + 裁决：低置信度降级为 image
@@ -83,15 +104,191 @@ async def parse_and_store(engine, paper_id: str, src: Path) -> None:
 
     structure_parse_ms = _elapsed_ms(t_structure)
 
-    await _publish(paper_id, "progress", stage="scoring", progress=70)
     await _set_stage(engine, paper_id, "scoring", 70)
+    await _publish(paper_id, "progress", stage="scoring", progress=70)
 
     t_store = time.perf_counter()
+    stored, struct_displayable = await asyncio.to_thread(
+        _store_blocks_sync,
+        engine,
+        paper_id,
+        ftype,
+        parsed,
+        should_cancel,
+    )
+    if not stored:
+        _cleanup_paper_dir(paper_id)
+        await _publish(paper_id, "failed", stage="store", error="paper_missing")
+        return
+    store_blocks_ms = _elapsed_ms(t_store)
+
+    structure_ready_ms = _elapsed_ms(t_pipeline)
+    await _publish(
+        paper_id,
+        "structure_ready",
+        stage="structure_ready",
+        progress=78,
+        displayable=struct_displayable,
+    )
+
+    if await _check_aborted(engine, paper_id, should_cancel):
+        _cleanup_paper_dir(paper_id)
+        return
+
+    formulas_dir = paper_dir_path(paper_id) / "formulas"
+    first_wmfs = _collect_first_batch_wmfs(parsed, limit=8)
+    first_batch_failed = False
+    t_first_preview = time.perf_counter()
+    if first_wmfs:
+        try:
+            await asyncio.to_thread(
+                ensure_previews_for_wmfs,
+                formulas_dir,
+                first_wmfs,
+            )
+        except Exception as e:
+            first_batch_failed = True
+            media_convert_errors += 1
+            await _publish(
+                paper_id,
+                "progress",
+                stage="preview_first",
+                progress=78,
+                warning=f"first_batch_failed:{e}",
+            )
+    first_preview_ms = _elapsed_ms(t_first_preview)
+
+    if await _check_aborted(engine, paper_id, should_cancel):
+        _cleanup_paper_dir(paper_id)
+        return
+
+    await asyncio.to_thread(
+        _recompute_media_status,
+        engine,
+        paper_id,
+        limit=8,
+        batch_failed=first_batch_failed,
+        failed_error="first_batch_soffice_failed" if first_batch_failed else None,
+    )
+    first_usable_blocks_ms = _elapsed_ms(t_pipeline)
+
+    displayable, has_failed = await asyncio.to_thread(
+        _displayable_and_failed, engine, paper_id, limit=8,
+    )
+    if displayable:
+        new_status = "partial_ready" if has_failed else "preview_ready"
+        warning = "media_failure" if has_failed else None
+        await _set_stage(engine, paper_id, new_status, 88)
+        ready_block_ids = await asyncio.to_thread(_first_n_question_block_ids, engine, paper_id, 8)
+        await _publish(
+            paper_id,
+            "preview_ready",
+            stage=new_status,
+            progress=88,
+            warning=warning,
+            ready_block_ids=ready_block_ids,
+        )
+
+    if await _check_aborted(engine, paper_id, should_cancel):
+        _cleanup_paper_dir(paper_id)
+        return
+
+    rest_batch_failed = False
+    try:
+        await asyncio.to_thread(ensure_previews_for_paper, formulas_dir)
+    except Exception as e:
+        rest_batch_failed = True
+        media_convert_errors += 1
+        await _publish(
+            paper_id,
+            "progress",
+            stage="media_rest",
+            progress=95,
+            warning=f"rest_failed:{e}",
+        )
+
+    if await _check_aborted(engine, paper_id, should_cancel):
+        _cleanup_paper_dir(paper_id)
+        return
+
+    await asyncio.to_thread(
+        _recompute_media_status,
+        engine,
+        paper_id,
+        limit=None,
+        batch_failed=rest_batch_failed,
+        mark_remaining_partial_failed=True,
+        failed_error=(
+            "rest_batch_soffice_failed"
+            if rest_batch_failed
+            else "media_preview_missing_after_convert"
+        ),
+    )
+
+    if await _check_aborted(engine, paper_id, should_cancel):
+        _cleanup_paper_dir(paper_id)
+        return
+
+    all_media_ready_ms = _elapsed_ms(t_pipeline)
+    await _set_stage(engine, paper_id, "media_ready", 98)
+    await _publish(paper_id, "media_ready", stage="media_ready", progress=98)
+
+    await _set_stage(engine, paper_id, "done", 100)
+    await _publish(paper_id, "done", block_count=len(parsed))
+
+    _timing_log.info(
+        "paper_id=%s structure_parse_ms=%d store_blocks_ms=%d structure_ready_ms=%d "
+        "first_preview_ms=%d first_usable_blocks_ms=%d all_media_ready_ms=%d "
+        "media_convert_errors=%d",
+        paper_id,
+        structure_parse_ms,
+        store_blocks_ms,
+        structure_ready_ms,
+        first_preview_ms,
+        first_usable_blocks_ms,
+        all_media_ready_ms,
+        media_convert_errors,
+    )
+
+
+def _cleanup_paper_dir(paper_id: str) -> None:
+    try:
+        d = paper_dir_path(paper_id)
+    except UnsafePathError:
+        return
+    if d.exists():
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def _paper_exists(engine, paper_id: str) -> bool:
+    with session_scope(engine) as ses:
+        return ses.get(Paper, paper_id) is not None
+
+
+async def _check_aborted(
+    engine,
+    paper_id: str,
+    should_cancel: Callable[[], bool] | None,
+) -> bool:
+    if should_cancel is not None and should_cancel():
+        return True
+    return not await asyncio.to_thread(_paper_exists, engine, paper_id)
+
+
+def _store_blocks_sync(
+    engine,
+    paper_id: str,
+    ftype: str,
+    parsed: list,
+    should_cancel: Callable[[], bool] | None = None,
+) -> tuple[bool, bool]:
+    """在工作线程内完成整卷入库事务（含 Pillow 读图元数据与媒体状态计算）。"""
+    if should_cancel is not None and should_cancel():
+        return False, False
     with session_scope(engine) as ses:
         p = ses.get(Paper, paper_id)
         if p is None:
-            await _publish(paper_id, "failed", stage="store", error="paper_missing")
-            return
+            return False, False
         p.file_type = ftype
         created: list[Block] = []
         for pb in parsed:
@@ -135,110 +332,8 @@ async def parse_and_store(engine, paper_id: str, src: Path) -> None:
         p.status = "structure_ready"
         p.progress = 78
         p.stage_message = "structure_ready"
-    store_blocks_ms = _elapsed_ms(t_store)
-
-    struct_displayable = first_usable_displayable(created, limit=8)
-    structure_ready_ms = _elapsed_ms(t_pipeline)
-    await _publish(paper_id, "structure_ready", stage="structure_ready", progress=78, displayable=struct_displayable)
-
-    formulas_dir = paper_dir(paper_id) / "formulas"
-    first_wmfs = _collect_first_batch_wmfs(parsed, limit=8)
-    first_batch_failed = False
-    t_first_preview = time.perf_counter()
-    if first_wmfs:
-        try:
-            await asyncio.to_thread(
-                ensure_previews_for_wmfs,
-                formulas_dir,
-                first_wmfs,
-            )
-        except Exception as e:
-            first_batch_failed = True
-            media_convert_errors += 1
-            await _publish(
-                paper_id,
-                "progress",
-                stage="preview_first",
-                progress=78,
-                warning=f"first_batch_failed:{e}",
-            )
-    first_preview_ms = _elapsed_ms(t_first_preview)
-
-    await asyncio.to_thread(
-        _recompute_media_status,
-        engine,
-        paper_id,
-        limit=8,
-        batch_failed=first_batch_failed,
-        failed_error="first_batch_soffice_failed" if first_batch_failed else None,
-    )
-    first_usable_blocks_ms = _elapsed_ms(t_pipeline)
-
-    displayable, has_failed = await asyncio.to_thread(
-        _displayable_and_failed, engine, paper_id, limit=8,
-    )
-    if displayable:
-        new_status = "partial_ready" if has_failed else "preview_ready"
-        warning = "media_failure" if has_failed else None
-        await _set_stage(engine, paper_id, new_status, 88)
-        ready_block_ids = await asyncio.to_thread(_first_n_question_block_ids, engine, paper_id, 8)
-        await _publish(
-            paper_id,
-            "preview_ready",
-            stage=new_status,
-            progress=88,
-            warning=warning,
-            ready_block_ids=ready_block_ids,
-        )
-
-    rest_batch_failed = False
-    try:
-        await asyncio.to_thread(ensure_previews_for_paper, formulas_dir)
-    except Exception as e:
-        rest_batch_failed = True
-        media_convert_errors += 1
-        await _publish(
-            paper_id,
-            "progress",
-            stage="media_rest",
-            progress=95,
-            warning=f"rest_failed:{e}",
-        )
-
-    await asyncio.to_thread(
-        _recompute_media_status,
-        engine,
-        paper_id,
-        limit=None,
-        batch_failed=rest_batch_failed,
-        mark_remaining_partial_failed=True,
-        failed_error=(
-            "rest_batch_soffice_failed"
-            if rest_batch_failed
-            else "media_preview_missing_after_convert"
-        ),
-    )
-
-    all_media_ready_ms = _elapsed_ms(t_pipeline)
-    await _set_stage(engine, paper_id, "media_ready", 98)
-    await _publish(paper_id, "media_ready", stage="media_ready", progress=98)
-
-    await _set_stage(engine, paper_id, "done", 100)
-    await _publish(paper_id, "done", block_count=len(parsed))
-
-    _timing_log.info(
-        "paper_id=%s structure_parse_ms=%d store_blocks_ms=%d structure_ready_ms=%d "
-        "first_preview_ms=%d first_usable_blocks_ms=%d all_media_ready_ms=%d "
-        "media_convert_errors=%d",
-        paper_id,
-        structure_parse_ms,
-        store_blocks_ms,
-        structure_ready_ms,
-        first_preview_ms,
-        first_usable_blocks_ms,
-        all_media_ready_ms,
-        media_convert_errors,
-    )
+        struct_displayable = first_usable_displayable(created, limit=8)
+    return True, struct_displayable
 
 
 def _elapsed_ms(start: float) -> int:
@@ -410,9 +505,13 @@ async def _set_stage(engine, paper_id: str, stage: str, progress: int) -> None:
 
 
 async def _fail(engine, pid: str, reason: str) -> None:
-    with session_scope(engine) as s:
-        p = s.get(Paper, pid)
-        if p is not None:
-            p.status = "failed"
-            p.error_message = reason
-    await _publish(pid, "failed", stage="extracting", error=reason)
+    def _do():
+        with session_scope(engine) as s:
+            p = s.get(Paper, pid)
+            if p is not None:
+                p.status = "failed"
+                p.stage_message = "failed"
+                p.error_message = reason
+
+    await asyncio.to_thread(_do)
+    await _publish(pid, "failed", stage="failed", error=reason)
