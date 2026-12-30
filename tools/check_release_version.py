@@ -26,7 +26,7 @@ def parse_tag(tag: str) -> str:
 
 
 def _read_regex(path: Path, pattern: re.Pattern[str]) -> str:
-    match = pattern.search(path.read_text(encoding="utf-8"))
+    match = pattern.search(path.read_text(encoding="utf-8-sig"))
     if match is None:
         raise ValueError(f"无法从 {path.as_posix()} 读取版本号")
     return match.group("version")
@@ -41,9 +41,9 @@ def read_versions(root: Path) -> dict[str, str]:
     init_py = root / "backend/paper_splitter/__init__.py"
     installer = root / "packaging/windows/installer.iss"
 
-    pyproject_data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-    package_data = json.loads(package_json.read_text(encoding="utf-8"))
-    lock_data = json.loads(package_lock.read_text(encoding="utf-8"))
+    pyproject_data = tomllib.loads(pyproject.read_text(encoding="utf-8-sig"))
+    package_data = json.loads(package_json.read_text(encoding="utf-8-sig"))
+    lock_data = json.loads(package_lock.read_text(encoding="utf-8-sig"))
     lock_package_version = lock_data["packages"][""]["version"]
     if str(lock_data["version"]) != str(lock_package_version):
         raise ValueError(

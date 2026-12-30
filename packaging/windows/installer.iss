@@ -54,6 +54,8 @@ Source: "{#AppDist}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs
 Source: "{#LibreOfficeDir}\*"; DestDir: "{app}\libreoffice"; Flags: recursesubdirs createallsubdirs
 ; LibreOffice 是独立进程，从自身目录加载 C++ 运行库。冻结程序的副本位于 _internal。
 Source: "{#VCRuntimeDir}\*.dll"; DestDir: "{app}\libreoffice\program"; Flags: ignoreversion
+; 同步兜底一份 VC++ 运行库到 {app}，防止全新裸机启动主进程缺少 msvcp140.dll 等系统库。
+Source: "{#VCRuntimeDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\backend\tests\fixtures\papers\sample.docx"; DestDir: "{app}\examples"; Flags: ignoreversion
 ; 原版上游声明留在 LibreOffice 树；构建依赖的声明由 collect_notices.py 收集。
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
@@ -69,8 +71,8 @@ Type: dirifempty; Name: "{autoprograms}\PaperSplitter"; Check: UpgradingLegacySh
 Type: files; Name: "{autodesktop}\PaperSplitter.lnk"; Tasks: desktopicon; Check: UpgradingLegacyShortcuts
 
 [Icons]
-Name: "{group}\{#AppDisplayName}"; Filename: "{app}\{#AppExe}"
-Name: "{autodesktop}\{#AppDisplayName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+Name: "{group}\{#AppDisplayName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
+Name: "{autodesktop}\{#AppDisplayName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加图标:"
@@ -84,6 +86,26 @@ Filename: "{app}\{#AppExe}"; Description: "立即启动 {#AppDisplayName}"; Flag
 [Code]
 var
   DeleteDataCheckBox: TNewCheckBox;
+
+procedure StopRunningApp();
+var
+  ResultCode: Integer;
+begin
+  // 静默结束无窗口后台服务进程，避免升级卡在 Restart Manager 或卸载删不掉日志/WAL 句柄。
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#AppExe}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopRunningApp();
+  Result := '';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  StopRunningApp();
+  Result := True;
+end;
 
 function UpgradingLegacyShortcuts: Boolean;
 var

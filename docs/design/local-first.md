@@ -1,6 +1,6 @@
 # 单机运行、离线安装与数据备份
 
-Windows 安装包自带 Python 运行环境、编译好的网页界面、LibreOffice 和备用 PDF 引擎所需的运行库。把安装包拷到离线电脑后，就能安装并使用电脑已有的浏览器完成导入、选题和导出。构建安装包时准备这些依赖的是维护者。[安装包清单](../../packaging/windows/installer.iss) · [启动器](../../packaging/windows/launcher.py) · [安装说明](../../README.md)
+Windows 安装包自带 Python 运行环境、编译好的网页界面、LibreOffice 和 WeasyPrint/GTK 所需的运行库。把安装包拷到离线电脑后，就能安装并使用电脑已有的浏览器完成导入、选题和导出。构建由 GitHub Actions 在线完成并随发布附带组件清单与校验摘要。[安装包清单](../../packaging/windows/installer.iss) · [启动器](../../packaging/windows/launcher.py) · [安装说明](../../README.md)
 
 工作台默认连接 `127.0.0.1:4100`。浏览器从本机读取界面，向同一个本机服务发送试卷和组卷请求。拆题依赖本地规则，公式转换和 PDF 排版也在本机运行。当前服务按单机使用设计，所有能连到服务的客户端共用同一套数据和读写权限。把监听地址开放到局域网就会扩大能读写这些试卷的范围。[默认配置](../../backend/paper_splitter/config.py) · [服务入口](../../backend/paper_splitter/main.py)
 

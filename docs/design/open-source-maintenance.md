@@ -18,16 +18,15 @@ Pull Request 会运行公开仓库策略、后端测试、前端测试和生产�
 
 ## Release 可追溯性
 
-版本 Release 由 `vMAJOR.MINOR.PATCH` Tag 触发。Windows 构建直接使用 Tag 提交的源码和单独校验过的依赖包。每次发布提供以下核对材料。
+版本 Release 由 `vMAJOR.MINOR.PATCH` Tag 触发。Windows 构建在 GitHub Actions Windows runner 上联网拉取依赖并校验下载体积、摘要和签名，直接使用 Tag 提交的源码构建安装器。每次发布提供以下核对材料。
 
 - Windows x64 安装器
 - 安装器 SHA-256 文件
 - Tag 对应的公开源码归档和源码 SHA-256 文件
-- 构建清单，记录构建输入及其摘要
-- 从安装器读回的组件库存及其 SPDX 2.3 软件物料清单
-- 安装器对应的第三方完整源码归档及其 SHA-256 文件
+- 构建清单，记录构建输入、提交与各附件摘要
+- 从安装器读回的组件库存（`inventory.json`）及其 SPDX 2.3 软件物料清单（SBOM）
 
-项目源码归档对应 Tag 提交。PyMuPDF、MuPDF、LibreOffice、GTK、CPython、原生运行库和前端构建工具的再分发材料按各自许可准备。维护者在仓库 Actions Variables 中提供离线 kit 及第三方源码的 URL 与 SHA-256。发布步骤与变量名称见[版本发布与 Windows 安装包](release-and-distribution.md)。
+项目源码归档对应 Tag 提交。PyMuPDF、MuPDF、LibreOffice、GTK、CPython、原生运行库和前端依赖的版本、声明与二进制指纹由安装后导出的 `inventory.json` 与 SPDX 2.3 SBOM 记录，随 Release 一并公开。发布步骤与可选签名变量见[版本发布与 Windows 安装包](release-and-distribution.md)。
 
 ## 在 GitHub 启用保护
 

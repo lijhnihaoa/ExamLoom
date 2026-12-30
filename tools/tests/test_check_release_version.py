@@ -3,9 +3,11 @@ from pathlib import Path
 
 import pytest
 
+from tools import publish_release
 from tools.check_release_version import parse_tag, read_versions, validate_release
 
 
+ROOT = Path(__file__).parents[2]
 VERSION = "1.2.0"
 
 
@@ -96,3 +98,28 @@ def test_validate_release_names_each_mismatched_source(
 
     with pytest.raises(ValueError, match=relative_path.replace("/", r"[\\/]")):
         validate_release(tmp_path, "v1.2.0")
+
+
+def test_validate_release_accepts_utf8_bom_version_files(tmp_path: Path):
+    write_checkout(tmp_path, "1.2.1")
+    for rel in (
+        "backend/pyproject.toml",
+        "backend/paper_splitter/__init__.py",
+        "frontend/package.json",
+        "frontend/package-lock.json",
+        "packaging/windows/installer.iss",
+    ):
+        path = tmp_path / rel
+        path.write_text(path.read_text(encoding="utf-8"), encoding="utf-8-sig")
+
+    assert validate_release(tmp_path, "v1.2.1") == "1.2.1"
+
+
+def test_publish_release_notes_extracts_current_version_from_changelog():
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8-sig")
+    notes = publish_release.release_notes("v1.2.1", "a" * 40, False, changelog)
+    assert not notes.startswith("下载 ExamLoom-Setup-v1.2.1.exe"), (
+        "CHANGELOG.md 缺少 1.2.1 章节正文，导致发布说明为空"
+    )
+    body = notes.split("\n\n下载 ExamLoom-Setup-v1.2.1.exe", 1)[0].strip()
+    assert body, "CHANGELOG.md 缺少 1.2.1 章节正文，导致发布说明为空"

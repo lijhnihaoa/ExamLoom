@@ -41,7 +41,7 @@ def read_inventory(root: Path, inventory_path: Path, version: str):
         key = canonical_name(name)
         if key in pypi:
             raise ValueError(f"Duplicate Python distribution: {name}")
-        pypi[key] = {"name": name, "version": version, "wheel_sha256": ""}
+        pypi[key] = {"name": name, "version": version}
 
     npm = {}
     for location, version in _nonempty_mapping(inventory, "npm_packages").items():

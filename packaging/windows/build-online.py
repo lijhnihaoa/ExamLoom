@@ -31,46 +31,49 @@ def main() -> int:
     run([npm, "ci"], cwd=FRONTEND)
     run([npm, "run", "build"], cwd=FRONTEND)
 
-    # [2/4] 后端：在线 pip + PyInstaller
+    # [2/4] 后端：在线 pip + PyInstaller（仅安装运行时依赖，避免混入 dev 测试包）
     print("[2/4] Backend (pip install online + PyInstaller)", flush=True)
-    run([sys.executable, "-m", "pip", "install", "-e", ".[dev]"], cwd=BACKEND)
+    run([sys.executable, "-m", "pip", "install", "-e", "."], cwd=BACKEND)
     run([sys.executable, "-m", "pip", "install", "pyinstaller"], cwd=BACKEND)
     run([sys.executable, "-m", "pip", "check"], cwd=BACKEND)
 
     work = Path(tempfile.mkdtemp(prefix="pm-online-"))
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PIP_", "VIRTUAL_ENV", "CONDA_"))}
-    env["GTK3_RUNTIME_BIN"] = str(gtk_bin)
+    try:
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PIP_", "VIRTUAL_ENV", "CONDA_"))}
+        env["GTK3_RUNTIME_BIN"] = str(gtk_bin)
 
-    run([sys.executable, "-I", "-m", "PyInstaller", "--noconfirm",
-         "--workpath", work / "pyi", "--distpath", work / "dist",
-         WINDOWS / "PaperSplitter.spec"], cwd=BACKEND, env=env)
-    dist = work / "dist" / "PaperSplitter"
+        run([sys.executable, "-I", "-m", "PyInstaller", "--noconfirm",
+             "--workpath", work / "pyi", "--distpath", work / "dist",
+             WINDOWS / "PaperSplitter.spec"], cwd=BACKEND, env=env)
+        dist = work / "dist" / "PaperSplitter"
 
-    # [3/4] 收集许可证
-    print("[3/4] collect_notices", flush=True)
-    notices = work / "notices"
-    run([sys.executable, "-I", WINDOWS / "collect_notices.py",
-         "--analysis", work / "pyi" / "PaperSplitter" / "Analysis-00.toc",
-         "--output", notices, "--gtk-bin", gtk_bin,
-         "--libreoffice", libreoffice, "--vc-runtime", vc_runtime])
+        # [3/4] 收集许可证
+        print("[3/4] collect_notices", flush=True)
+        notices = work / "notices"
+        run([sys.executable, "-I", WINDOWS / "collect_notices.py",
+             "--analysis", work / "pyi" / "PaperSplitter" / "Analysis-00.toc",
+             "--output", notices, "--gtk-bin", gtk_bin,
+             "--libreoffice", libreoffice, "--vc-runtime", vc_runtime])
 
-    # [4/4] 编译安装器
-    print("[4/4] ISCC", flush=True)
-    compiled = work / "compiled"
-    compiled.mkdir()
-    run([inno, "/Qp", f"/O{compiled}",
-         f"/DAppDist={dist}", f"/DNoticesDir={notices}",
-         f"/DLibreOfficeDir={libreoffice}", f"/DVCRuntimeDir={vc_runtime}",
-         WINDOWS / "installer.iss"])
+        # [4/4] 编译安装器
+        print("[4/4] ISCC", flush=True)
+        compiled = work / "compiled"
+        compiled.mkdir()
+        run([inno, "/Qp", f"/O{compiled}",
+             f"/DAppDist={dist}", f"/DNoticesDir={notices}",
+             f"/DLibreOfficeDir={libreoffice}", f"/DVCRuntimeDir={vc_runtime}",
+             WINDOWS / "installer.iss"])
 
-    output.mkdir(parents=True, exist_ok=True)
-    artifacts = list(compiled.glob("ExamLoom-Setup-*.exe"))
-    if not artifacts:
-        raise FileNotFoundError(f"未在 {compiled} 找到安装器产物")
-    for artifact in artifacts:
-        shutil.copy2(artifact, output / artifact.name)
-    print("OK:", [a.name for a in artifacts], flush=True)
-    return 0
+        output.mkdir(parents=True, exist_ok=True)
+        artifacts = list(compiled.glob("ExamLoom-Setup-*.exe"))
+        if not artifacts:
+            raise FileNotFoundError(f"未在 {compiled} 找到安装器产物")
+        for artifact in artifacts:
+            shutil.copy2(artifact, output / artifact.name)
+        print("OK:", [a.name for a in artifacts], flush=True)
+        return 0
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 if __name__ == "__main__":
