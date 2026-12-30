@@ -116,11 +116,19 @@ def _ensure_scratchpad(engine) -> None:
 
 
 _TERMINAL_PAPER_STATES = ("done", "failed", "ready")
+_STRUCTURE_STORED_STATES = ("structure_ready", "preview_ready", "partial_ready", "media_ready")
 
 
-def _scan_and_reset_incomplete_papers(engine) -> list[tuple[str, Path]]:
-    """启动自愈：扫描残留非终态试卷，原文件存在则重置待续跑，缺失则标 failed。"""
-    to_requeue: list[tuple[str, Path]] = []
+def _scan_and_reset_incomplete_papers(engine) -> list[tuple[str, Path, bool]]:
+    """启动自愈：扫描残留非终态试卷。
+
+    - 原文件存在且处于结构已入库态（structure_ready/preview_ready/partial_ready/media_ready）
+      且库内已有 Block 记录：绝不删既有 Block（防止 ON DELETE CASCADE 抹掉用户已排入
+      ProjectBlock 画布的题目引用），仅补跑媒体预览收尾阶段；
+    - 原文件存在但尚未完成结构入库（或尚无 Block 记录）：清理半成品 Block，重置待全量续跑；
+    - 原文件缺失或路径非法：标记 failed，允许用户重新上传同 Hash 文件。
+    """
+    to_requeue: list[tuple[str, Path, bool]] = []
     now = int(time.time())
     with session_scope(engine) as s:
         rows = (
@@ -138,7 +146,12 @@ def _scan_and_reset_incomplete_papers(engine) -> list[tuple[str, Path]]:
                 src = None
 
             if src is not None:
-                # 清理崩溃前可能已落库的半成品块，避免续跑重复插入导致题块翻倍
+                has_blocks = s.query(Block).filter_by(paper_id=p.id).count() > 0
+                if p.status in _STRUCTURE_STORED_STATES and has_blocks:
+                    to_requeue.append((p.id, src, True))
+                    continue
+
+                # 尚未进入结构已入库态（或尚无 Block），清理半成品块避免重跑翻倍
                 s.query(Block).filter_by(paper_id=p.id).update(
                     {Block.paired_block_id: None}, synchronize_session=False,
                 )
@@ -148,7 +161,7 @@ def _scan_and_reset_incomplete_papers(engine) -> list[tuple[str, Path]]:
                 p.stage_message = "queued"
                 p.error_message = None
                 p.updated_at = now
-                to_requeue.append((p.id, src))
+                to_requeue.append((p.id, src, False))
             else:
                 p.status = "failed"
                 p.stage_message = "failed"
@@ -159,8 +172,11 @@ def _scan_and_reset_incomplete_papers(engine) -> list[tuple[str, Path]]:
 
 async def _recover_incomplete_papers(engine, queue: ParseQueue) -> None:
     to_requeue = await asyncio.to_thread(_scan_and_reset_incomplete_papers, engine)
-    for pid, src in to_requeue:
-        await queue.enqueue(pid, src)
+    for pid, src, media_only in to_requeue:
+        if media_only:
+            await queue.enqueue_media_resume(pid)
+        else:
+            await queue.enqueue(pid, src)
 
 
 def create_app() -> FastAPI:

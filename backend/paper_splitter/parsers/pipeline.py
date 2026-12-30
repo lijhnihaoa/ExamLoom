@@ -193,6 +193,51 @@ async def parse_and_store(
         _cleanup_paper_dir(paper_id)
         return
 
+    finalize_errors, all_media_ready_ms = await _finalize_rest_media_and_complete(
+        engine,
+        paper_id,
+        block_count=len(parsed),
+        t_pipeline=t_pipeline,
+        should_cancel=should_cancel,
+    )
+    if finalize_errors is None:
+        return
+    media_convert_errors += finalize_errors
+
+    _timing_log.info(
+        "paper_id=%s structure_parse_ms=%d store_blocks_ms=%d structure_ready_ms=%d "
+        "first_preview_ms=%d first_usable_blocks_ms=%d all_media_ready_ms=%d "
+        "media_convert_errors=%d",
+        paper_id,
+        structure_parse_ms,
+        store_blocks_ms,
+        structure_ready_ms,
+        first_preview_ms,
+        first_usable_blocks_ms,
+        all_media_ready_ms,
+        media_convert_errors,
+    )
+
+
+def _count_blocks(engine, paper_id: str) -> int:
+    with session_scope(engine) as ses:
+        return ses.query(Block).filter_by(paper_id=paper_id).count()
+
+
+async def _finalize_rest_media_and_complete(
+    engine,
+    paper_id: str,
+    *,
+    block_count: int,
+    t_pipeline: float,
+    should_cancel: Callable[[], bool] | None = None,
+) -> tuple[int | None, int]:
+    """共享的媒体预览补全、状态最终结算与 done 落盘/广播逻辑。
+
+    返回 (media_convert_errors, all_media_ready_ms)；若中途取消/删卷则返回 (None, 0)。
+    """
+    formulas_dir = paper_dir_path(paper_id) / "formulas"
+    media_convert_errors = 0
     rest_batch_failed = False
     try:
         await asyncio.to_thread(ensure_previews_for_paper, formulas_dir)
@@ -209,7 +254,7 @@ async def parse_and_store(
 
     if await _check_aborted(engine, paper_id, should_cancel):
         _cleanup_paper_dir(paper_id)
-        return
+        return None, 0
 
     await asyncio.to_thread(
         _recompute_media_status,
@@ -227,27 +272,35 @@ async def parse_and_store(
 
     if await _check_aborted(engine, paper_id, should_cancel):
         _cleanup_paper_dir(paper_id)
-        return
+        return None, 0
 
     all_media_ready_ms = _elapsed_ms(t_pipeline)
     await _set_stage(engine, paper_id, "media_ready", 98)
     await _publish(paper_id, "media_ready", stage="media_ready", progress=98)
 
     await _set_stage(engine, paper_id, "done", 100)
-    await _publish(paper_id, "done", block_count=len(parsed))
+    await _publish(paper_id, "done", block_count=block_count)
+    return media_convert_errors, all_media_ready_ms
 
-    _timing_log.info(
-        "paper_id=%s structure_parse_ms=%d store_blocks_ms=%d structure_ready_ms=%d "
-        "first_preview_ms=%d first_usable_blocks_ms=%d all_media_ready_ms=%d "
-        "media_convert_errors=%d",
+
+async def resume_media_and_finalize(
+    engine,
+    paper_id: str,
+    should_cancel: Callable[[], bool] | None = None,
+) -> None:
+    """对已入库结构态（structure_ready/preview_ready/partial_ready/media_ready）的试卷
+    仅补跑媒体预览与最终状态结算，绝不删除或重建既有 Block 及 ProjectBlock 引用。
+    """
+    if await _check_aborted(engine, paper_id, should_cancel):
+        _cleanup_paper_dir(paper_id)
+        return
+    block_count = await asyncio.to_thread(_count_blocks, engine, paper_id)
+    await _finalize_rest_media_and_complete(
+        engine,
         paper_id,
-        structure_parse_ms,
-        store_blocks_ms,
-        structure_ready_ms,
-        first_preview_ms,
-        first_usable_blocks_ms,
-        all_media_ready_ms,
-        media_convert_errors,
+        block_count=block_count,
+        t_pipeline=time.perf_counter(),
+        should_cancel=should_cancel,
     )
 
 

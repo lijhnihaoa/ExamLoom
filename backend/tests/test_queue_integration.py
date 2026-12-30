@@ -189,3 +189,80 @@ def test_pipeline_persists_stage_before_publishing_sse(tmp_path, monkeypatch):
     monkeypatch.setattr(bus, "publish", checking_publish)
     asyncio.run(pipeline.parse_and_store(eng, pid, src))
     assert mismatches == [], f"DB state lagged behind SSE event: {mismatches}"
+
+
+def test_startup_resumes_preview_ready_preserves_blocks_and_project_refs(tmp_path, monkeypatch):
+    """重启恢复 preview_ready 试卷：绝不删既有 Block，保留 ProjectBlock 画布引用并收尾媒体状态。"""
+    import shutil
+    from paper_splitter.db import Base, make_engine, session_scope
+    from paper_splitter.models.block import Block
+    from paper_splitter.models.paper import Paper
+    from paper_splitter.models.project import Project
+    from paper_splitter.models.project_block import ProjectBlock
+
+    monkeypatch.setenv("PAPER_SPLITTER_HOME", str(tmp_path))
+    pid = "01PREVIEWRESUME00000001"
+    pdir = tmp_path / "papers" / pid
+    pdir.mkdir(parents=True)
+    shutil.copy2(FIX / "sample.docx", pdir / "original.docx")
+
+    eng = make_engine(f"sqlite:///{tmp_path / 'paper_splitter.db'}")
+    Base.metadata.create_all(eng)
+    with session_scope(eng) as s:
+        s.add(Paper(
+            id=pid,
+            filename="sample.docx",
+            file_path=f"papers/{pid}/original.docx",
+            file_type="docx",
+            status="preview_ready",
+            progress=88,
+            content_hash="preview_resume_hash",
+        ))
+        s.add(Block(
+            id="b_keep",
+            paper_id=pid,
+            region="question",
+            type="structured",
+            original_number=1,
+            order_in_region=1,
+            content_json="1. 已入库的题目",
+            media_status="pending",
+            missing_media_count=1,
+            media_error="interrupted_before_finalize",
+        ))
+        proj = Project(id="proj_keep", name="我的组卷")
+        s.add(proj)
+        s.flush()
+        s.add(ProjectBlock(
+            id="pb_keep",
+            project_id="proj_keep",
+            block_id="b_keep",
+            slot="question",
+            sort_order=0,
+        ))
+
+    with TestClient(create_app()) as c:
+        final = None
+        for _ in range(40):
+            time.sleep(0.1)
+            final = c.get(f"/api/papers/{pid}").json()["status"]
+            if final in ("done", "failed"):
+                break
+        assert final == "done", f"status={final}"
+
+    with session_scope(eng) as s:
+        paper = s.get(Paper, pid)
+        assert paper is not None
+        assert paper.status == "done"
+        assert paper.progress == 100
+
+        blocks = s.query(Block).filter_by(paper_id=pid).all()
+        assert [b.id for b in blocks] == ["b_keep"]
+        assert blocks[0].media_status == "ready"
+        assert blocks[0].missing_media_count == 0
+        assert blocks[0].media_error is None
+
+        pb = s.get(ProjectBlock, "pb_keep")
+        assert pb is not None
+        assert pb.project_id == "proj_keep"
+        assert pb.block_id == "b_keep"
