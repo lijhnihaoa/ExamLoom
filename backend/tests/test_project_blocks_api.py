@@ -192,3 +192,59 @@ def test_add_block_response_has_paper_source_parts(tmp_path, monkeypatch):
     pid = c.post("/api/projects", json={"name": "p"}).json()["id"]
     inserted = c.post(f"/api/projects/{pid}/blocks", json={"block_id": qid}).json()
     assert inserted[0]["block"]["paper_source_parts"] == ["2026", "密云", "高三", "一模"]
+
+
+def test_add_block_rejects_section_header(tmp_path, monkeypatch):
+    """单块添加 POST /api/projects/{pid}/blocks 不允许把 section_header 加入画布。"""
+    monkeypatch.setenv("PAPER_SPLITTER_HOME", str(tmp_path))
+    engine = make_engine(f"sqlite:///{data_home()/'paper_splitter.db'}")
+    Base.metadata.create_all(engine)
+    paper_id = str(ULID())
+    sh_id = str(ULID())
+    with session_scope(engine) as s:
+        s.add(Paper(id=paper_id, filename="x.docx", file_path="x",
+                    file_type="docx", status="done"))
+        s.add(Block(id=sh_id, paper_id=paper_id, region="question",
+                    type="section_header", order_in_region=1,
+                    content_json="一、选择题"))
+    c = TestClient(create_app())
+    pid = c.post("/api/projects", json={"name": "p"}).json()["id"]
+    r = c.post(f"/api/projects/{pid}/blocks", json={"block_id": sh_id})
+    assert r.status_code == 400
+    assert "分节标题" in r.json()["detail"]
+
+
+def test_list_and_export_skip_orphan_project_block(tmp_path, monkeypatch):
+    """历史孤儿 ProjectBlock (block 已不存在) 在列表与导出时应安全跳过。"""
+    import sqlite3
+    import time
+
+    paper_id, qid, _ = _seed_block_pair(monkeypatch, tmp_path)
+    c = TestClient(create_app())
+    pid = c.post("/api/projects", json={"name": "p"}).json()["id"]
+    c.post(f"/api/projects/{pid}/blocks", json={"block_id": qid, "drag_with_answer": False})
+
+    # 关闭当前连接的外键检查，模拟外键开启前遗留的历史孤儿 project_blocks 行
+    db_path = data_home() / "paper_splitter.db"
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute("PRAGMA foreign_keys=OFF")
+        conn.execute(
+            "INSERT INTO project_blocks (id, project_id, block_id, slot, sort_order, options_json, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (str(ULID()), pid, "nonexistent-block-id", "question", 50, None, int(time.time())),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    r_list = c.get(f"/api/projects/{pid}/blocks")
+    assert r_list.status_code == 200
+    items = r_list.json()["items"]
+    assert len(items) == 1
+    assert items[0]["block_id"] == qid
+    assert "block" in items[0] and items[0]["block"] is not None
+
+    r_exp = c.post(f"/api/projects/{pid}/export?format=docx")
+    assert r_exp.status_code == 200
+    assert len(r_exp.content) > 0

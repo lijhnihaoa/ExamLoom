@@ -122,3 +122,14 @@ def test_source_parts_zhongkao():
 def test_label_gaokao_zhenti_included():
     """导出短标签也带上考试类型(带括号在导出模板里加)。"""
     assert paper_short_label("2025北京高考真题数学（教师版）.docx") == "2025高考真题"
+
+
+def test_non_beijing_regions_supported():
+    """常见全国省市名称应能正确提取地区，且不影响原有北京 16 区与高考/中考真题行为。"""
+    assert paper_source_parts("2025上海高三一模数学.docx") == ["2025", "上海", "高三", "一模"]
+    assert paper_short_label("2025深圳高三二模数学.docx") == "2025深圳二模"
+    assert normalize_paper_name("2025浙江高三期末数学（教师版）.docx") == "2025-浙江-高三-期末-数学"
+    assert paper_source_parts("2024成都中考真题数学.docx") == ["2024", "成都", "中考真题"]
+    assert paper_source_parts("2025武汉初三期中物理.docx") == ["2025", "武汉", "初三", "期中"]
+    assert paper_source_parts("2025天津高三一模化学.docx") == ["2025", "天津", "高三", "一模"]
+    assert paper_source_parts("2025广东高三一模数学.docx") == ["2025", "广东", "高三", "一模"]

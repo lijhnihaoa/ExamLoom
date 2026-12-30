@@ -4,11 +4,13 @@
 给前端组卷区 + export 渲染）调用：
 
 - strip_leading_number: 去掉首行与 original_number 等值的题号前缀
-- strip_line_leading_ws: 去掉每行行首空白（半角/全角空格/tab）
+- strip_line_leading_ws: 去掉每行行首空白（半角/全角空格/tab/NBSP）
   —— 行内空白保留，避免破坏 "(A) ①  (B) ②" 这种选项对齐
 """
+import re
 
-_LEADING_WS = " 　\t"  # 半角空格 / 全角空格 / tab
+_LEADING_WS = " 　\t\u00a0"  # 半角空格 / 全角空格 / tab / NBSP
+_WS_PATTERN = r"[ 　\t\u00a0]*"
 
 
 def strip_line_leading_ws(text: str | None) -> str | None:
@@ -16,7 +18,6 @@ def strip_line_leading_ws(text: str | None) -> str | None:
         return text
     lines = text.split("\n")
     return "\n".join(line.lstrip(_LEADING_WS) for line in lines)
-_SUFFIXES_AFTER_N = (".", "．", "、", ")", "）")
 
 
 def strip_leading_number(text: str | None, original_number: int | None) -> str | None:
@@ -25,36 +26,19 @@ def strip_leading_number(text: str | None, original_number: int | None) -> str |
     if original_number is None:
         return text
 
-    # 1) 跳过前导空白
-    i = 0
-    while i < len(text) and text[i] in _LEADING_WS:
-        i += 1
-    rest = text[i:]
-
-    n = str(original_number)
-
-    # 2) 两类前缀:
-    #    (a) <n> 后跟单一分隔符 (".", "．", "、", ")", "）")  ——  形如 "5．" "12、" "3)"
-    #    (b) <n> 被一对括号包住 ("(<n>)", "（<n>）")           ——  形如 "(5)" "（5）"
-    #    注意 (a) 中的 ")" "）" 是"题号 + 收尾右括号"; (b) 是"开括号 + 题号 + 收尾右括号"
-    consumed = 0
-    for sep in _SUFFIXES_AFTER_N:
-        cand = n + sep
-        if rest.startswith(cand):
-            consumed = len(cand)
-            break
-    if consumed == 0:
-        for left, right in (("(", ")"), ("（", "）")):
-            cand = left + n + right
-            if rest.startswith(cand):
-                consumed = len(cand)
-                break
-
-    if consumed == 0:
+    n = re.escape(str(original_number))
+    # 与 question_numbers.yaml 对齐，支持三类前缀（含前导/中间/尾随空白与 NBSP）：
+    # (a) <n> + 可选空白 + 分隔符 (".", "．", "、", ")", "）")
+    # (b) 开括号 + 可选空白 + <n> + 可选空白 + 闭括号（支持半全角混配）
+    # (c) 中文题号 "第 <n> 题/道" + 可选冒号/点号/顿号
+    pat = (
+        rf"^{_WS_PATTERN}(?:"
+        rf"{n}{_WS_PATTERN}[\.．、\)）]"
+        rf"|[（\(]{_WS_PATTERN}{n}{_WS_PATTERN}[）\)]"
+        rf"|第{_WS_PATTERN}{n}{_WS_PATTERN}[题道](?:{_WS_PATTERN}[:：\.．、])?"
+        rf"){_WS_PATTERN}"
+    )
+    m = re.match(pat, text)
+    if m is None:
         return text
-
-    # 3) 跳过前缀 + 紧跟的空白
-    j = i + consumed
-    while j < len(text) and text[j] in _LEADING_WS:
-        j += 1
-    return text[j:]
+    return text[m.end():]

@@ -897,7 +897,7 @@ def _extract_questions_from_table(
                     buf.append(_MARKER)
                     pending.append(val)  # type: ignore[arg-type]
             segment_raw = ''.join(buf)
-            segment_clean = segment_raw.replace(_MARKER, '')
+            segment_clean = segment_raw.replace(_MARKER, '□')
             if not segment_clean.strip():
                 continue
 
@@ -949,7 +949,18 @@ def _extract_items_from_answer_table(
         seg = ''.join(buf).rstrip('\n')
         return _finalize_segment(seg, block_formulas, pending)
 
-    rows = [[_cell_finalized(c) for c in r.cells] for r in tbl.rows]
+    rows: list[list[str]] = []
+    for r in tbl.rows:
+        row_vals: list[str] = []
+        seen_tc: dict[int, str] = {}
+        for c in r.cells:
+            # 同一行内 gridSpan 合并单元格会重复返回指向同一 <w:tc> 的 _Cell 对象；
+            # 按 id(c._tc) 去重缓存结果，既避免公式重复落盘，又保持网格列索引对齐。
+            tc_id = id(c._tc)
+            if tc_id not in seen_tc:
+                seen_tc[tc_id] = _cell_finalized(c)
+            row_vals.append(seen_tc[tc_id])
+        rows.append(row_vals)
     items: list[dict] = []
     for k in range(0, len(rows), 2):
         r0, r1 = rows[k], rows[k + 1]
@@ -1157,19 +1168,21 @@ def _crop_inline_img(png_path: Path, wmf_bbox: dict | None,
     扫描个个忠实、该校正从不帮忙只帮倒忙，故移除。显示尺寸由 image_sizing/CSS 控制。
     """
     try:
-        from PIL import Image
-        img = Image.open(png_path).convert('RGB')
+        from PIL import Image, ImageChops
+        with Image.open(png_path) as raw:
+            img = raw.convert('RGB')
         w, h = img.size
-        pixels = list(img.getdata())
-        non_white = [(i % w, i // w) for i, px in enumerate(pixels)
-                     if any(c < threshold for c in px)]
-        if not non_white:
+        r, g, b = img.split()
+        # 与原 any(c < threshold for c in px) 严格等价：三通道最小值 < threshold 即视为非白墨迹
+        min_ch = ImageChops.darker(ImageChops.darker(r, g), b)
+        bbox = min_ch.point(lambda p: 255 if p < threshold else 0).getbbox()
+        if bbox is None:
             return
-        xs, ys = zip(*non_white)
-        x0 = max(0, min(xs) - pad)
-        y0 = max(0, min(ys) - pad)
-        x1 = min(w, max(xs) + pad + 1)
-        y1 = min(h, max(ys) + pad + 1)
+        bx0, by0, bx1, by1 = bbox
+        x0 = max(0, bx0 - pad)
+        y0 = max(0, by0 - pad)
+        x1 = min(w, bx1 + pad)
+        y1 = min(h, by1 + pad)
 
         if (x1 - x0) < w or (y1 - y0) < h:
             img.crop((x0, y0, x1, y1)).save(png_path)
@@ -1428,11 +1441,21 @@ def _detect_paren_scope(doc) -> str:
     朝阳/密云类卷子有 `1.` 主题号 → 'sub'（`（N）` 是子小问，行为不变）；
     平谷/延庆类卷子全用 `（N）` 主题号 → 'main'（让主循环把 `（N）` 当主题切）。
     """
+    in_preamble_notice = False
     for child in doc.element.body:
         if etree.QName(child).localname != 'p':
             continue
         text = Paragraph(child, doc.part).text.strip()
         if not text:
+            continue
+        # 与 parse_word 主循环一致：跳过《考生须知》/《注意事项》，防止须知里的 `1.` 锁死全卷 paren_scope
+        if in_preamble_notice:
+            if is_section_header(text):
+                in_preamble_notice = False
+            else:
+                continue
+        elif _NOTICE_HEADER_RE.match(text):
+            in_preamble_notice = True
             continue
         r = detect(text)  # 默认 paren_scope='sub'，pre-scan 阶段 arabic_paren 结果不影响判断
         if r is not None and r.scope == 'main' and r.rule == 'arabic_dot':
@@ -1578,7 +1601,7 @@ def parse_word(path: Path, out_dir: Path | None = None) -> list[ParsedBlock]:
             _buf_probe: list[str] = []
             for _k, _v in inline:
                 _buf_probe.append(_v if _k == 'text' else _MARKER)  # type: ignore[arg-type]
-            _seg_probe = ''.join(_buf_probe).replace(_MARKER, '')
+            _seg_probe = ''.join(_buf_probe).replace(_MARKER, '□')
             np_prefix = _maybe_synthesize_numpr_prefix(
                 p._element, num_map, num_counters, max_main_seen, _seg_probe, paren_scope,
             )
@@ -1594,7 +1617,7 @@ def parse_word(path: Path, out_dir: Path | None = None) -> list[ParsedBlock]:
                 buf.append(_MARKER)
                 pending.append(val)  # type: ignore[arg-type]
         segment_raw = ''.join(buf)
-        segment_clean = segment_raw.replace(_MARKER, '')
+        segment_clean = segment_raw.replace(_MARKER, '□')
 
         # 被断行拆开的 section_header 续行合并:挂起的分节标题括号未闭合,
         # 且本段不是新分节/答案标记/主题号时,直接拼接补全(断行续接,无分隔符)。

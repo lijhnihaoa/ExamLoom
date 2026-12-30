@@ -39,3 +39,32 @@ def test_is_big_question(slot, btype, paper_id, num, expected):
         slot=slot, block_type=btype, paper_id=paper_id,
         original_number=num, answer_groups=GROUPS,
     ) == expected
+
+
+@pytest.mark.parametrize("btype, paper_id, num, text, expected", [
+    # 明确标记为 choice / fill 的块一律非大题（含散题集和无答案组）
+    ("choice", "SCRATCH", None, "下列说法正确的是", False),
+    ("choice", "P3", 1, "1. 选 A", False),
+    ("fill", "SCRATCH", None, "请填 ____", False),
+    ("fill", "P3", 10, "10. 结果是 ____", False),
+    # 无该 paper_id 答案组时，按 content_text 识别客观选择题
+    ("structured", "P_NO_AG", 1, "已知 x=1。\nA. 1  B. 2  C. 3  D. 4", False),
+    ("structured", "P_NO_AG", None, "选一项：\nA．甲\nB．乙\nC．丙\nD．丁", False),
+    ("structured", "P_NO_AG", 2, "选（A）1 （B）2 （C）3", False),
+    ("structured", "P_NO_AG", 3, "选：\nA 1\nB 2\nC 3", False),
+    # 无该 paper_id 答案组时，仅含填空横线且无小问/求证/解：
+    ("structured", "P_NO_AG", 12, "若 x=1，则 x+1=____。", False),
+    ("structured", "P_NO_AG", 13, "结果是＿＿＿＿。", False),
+    # 含填空横线但有小问/求证/解：仍是大题
+    ("structured", "P_NO_AG", 17, "如图，填 ____。\n（1）求证：AB=CD。", True),
+    ("structured", "P_NO_AG", 18, "已知 ____，解：x=1。", True),
+    # 几何题含点 A、B、C（非选择题选项格式）不得误判为选择题
+    ("structured", "P_NO_AG", 21, "如图，点 A (1, 0)，点 B (0, 1)，点 C (-1, 0)，求面积。", True),
+    # 已有该 paper_id 的答案组时，严格按 answer_item_nums 判定
+    ("structured", "P1", 16, "已知 x=1。\nA. 1  B. 2  C. 3  D. 4", True),
+])
+def test_is_big_question_objective_exclusion(btype, paper_id, num, text, expected):
+    assert is_big_question(
+        slot="question", block_type=btype, paper_id=paper_id,
+        original_number=num, answer_groups=GROUPS, content_text=text,
+    ) == expected

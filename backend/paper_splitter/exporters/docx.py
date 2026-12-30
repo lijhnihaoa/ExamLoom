@@ -216,6 +216,7 @@ def _render_docx_inner(project: dict, rows: list[dict],
                 paper_id=block.get("paper_id") or "",
                 original_number=block.get("original_number"),
                 answer_groups=ag_for_check,
+                content_text=block.get("content_text"),
             ):
                 _write_student_blank(doc, student_lines)
     else:  # per_question
