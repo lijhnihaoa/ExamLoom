@@ -8,7 +8,8 @@ describe('stripLineLeadingWs', () => {
     ['    8. 如图...', '8. 如图...'],              // 半角空格
     ['　　设...', '设...'],                        // 全角空格
     ['\t设...', '设...'],                          // tab
-    [' 　\t设...', '设...'],                       // 混合
+    ['\u00a0设...', '设...'],                      // NBSP
+    [' 　\t\u00a0设...', '设...'],                 // 混合
   ])('single line: %j -> %j', (text, expected) => {
     expect(stripLineLeadingWs(text)).toBe(expected)
   })

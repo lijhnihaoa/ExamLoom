@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { usePapers } from '../stores/papers'
+import { useProjects } from '../stores/projects'
 import { useUI } from '../stores/ui'
 import { groupByRecency } from '../utils/groupByRecency'
 import Skeleton from './Skeleton.vue'
@@ -9,6 +10,7 @@ import InlineError from './InlineError.vue'
 import type { Paper } from '../api/papers'
 
 const store = usePapers()
+const projects = useProjects()
 const ui = useUI()
 const router = useRouter()
 const loading = ref(true)
@@ -116,6 +118,13 @@ async function batchDelete() {
   if (!confirm(warn)) return
   busy.value = true
   const results = await Promise.allSettled(ids.map(id => store.remove(id)))
+  if (results.some(r => r.status === 'fulfilled') && projects.currentId) {
+    try {
+      await projects.reloadCurrentBlocks()
+    } catch {
+      // 刷新画布失败不阻塞删除结果提示
+    }
+  }
   busy.value = false
   exitSelect()
   const failed = results.filter(r => r.status === 'rejected').length

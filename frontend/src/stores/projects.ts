@@ -10,6 +10,7 @@ export const useProjects = defineStore('projects', {
     canvasRows: [] as ProjectBlockRow[],
     answerGroups: [] as AnswerGroup[],
     pendingEditId: null as string | null,
+    selectRequestSeq: 0,
     // 组卷区"隐藏答案"开关；同时作为导出对话框的初始值,实现联动
     hideAnswers: false,
   }),
@@ -26,10 +27,21 @@ export const useProjects = defineStore('projects', {
       }
     },
     async select(id: string) {
+      const seq = ++this.selectRequestSeq
       this.currentId = id
       // per-project 持久化的"隐藏答案"开关
       this.hideAnswers = localStorage.getItem(`hideAnswers:${id}`) === '1'
       const resp = await projectsApi.blocks(id)
+      if (this.selectRequestSeq !== seq || this.currentId !== id) return
+      this.canvasRows = resp.items
+      this.answerGroups = resp.answer_groups
+    },
+    async reloadCurrentBlocks() {
+      const pid = this.currentId
+      if (!pid) return
+      const seq = ++this.selectRequestSeq
+      const resp = await projectsApi.blocks(pid)
+      if (this.selectRequestSeq !== seq || this.currentId !== pid) return
       this.canvasRows = resp.items
       this.answerGroups = resp.answer_groups
     },
@@ -53,6 +65,7 @@ export const useProjects = defineStore('projects', {
       await projectsApi.remove(id)
       this.projects = this.projects.filter(p => p.id !== id)
       if (this.currentId === id) {
+        this.selectRequestSeq++
         this.currentId = null
         this.canvasRows = []
         this.answerGroups = []
@@ -64,6 +77,7 @@ export const useProjects = defineStore('projects', {
       await projectsApi.setArchived(id, true)
       this.projects = this.projects.filter(p => p.id !== id)
       if (this.currentId === id) {
+        this.selectRequestSeq++
         this.currentId = null
         this.canvasRows = []
         this.answerGroups = []
@@ -78,46 +92,68 @@ export const useProjects = defineStore('projects', {
       return p
     },
     async patch(body: Partial<Project>) {
-      if (!this.currentId) return
-      const updated = await projectsApi.patch(this.currentId, body)
+      const pid = this.currentId
+      if (!pid) return
+      const updated = await projectsApi.patch(pid, body)
       const i = this.projects.findIndex(p => p.id === updated.id)
       if (i >= 0) this.projects[i] = updated
     },
     async addBlock(blockId: string, withAnswer: boolean) {
-      if (!this.currentId) return
-      const inserted = await projectsApi.addBlock(this.currentId!, blockId, withAnswer)
+      const pid = this.currentId
+      if (!pid) return
+      const inserted = await projectsApi.addBlock(pid, blockId, withAnswer)
+      if (this.currentId !== pid) return
       this.canvasRows = [...this.canvasRows, ...inserted]
       // 重拉 answer_groups 以覆盖新 paper
-      const resp = await projectsApi.blocks(this.currentId!)
+      const resp = await projectsApi.blocks(pid)
+      if (this.currentId !== pid) return
       this.answerGroups = resp.answer_groups
     },
     async addBlocks(blockIds: string[], withAnswer: boolean) {
-      if (!this.currentId || !blockIds.length) return
-      const inserted = await projectsApi.addBlocksBatch(this.currentId!, blockIds, withAnswer)
+      const pid = this.currentId
+      if (!pid || !blockIds.length) return
+      const inserted = await projectsApi.addBlocksBatch(pid, blockIds, withAnswer)
+      if (this.currentId !== pid) return
       this.canvasRows = [...this.canvasRows, ...inserted]
       // 重拉 answer_groups 以覆盖新 paper
-      const resp = await projectsApi.blocks(this.currentId!)
+      const resp = await projectsApi.blocks(pid)
+      if (this.currentId !== pid) return
       this.answerGroups = resp.answer_groups
     },
     async addBlockAt(blockId: string, withAnswer: boolean, index: number) {
-      if (!this.currentId) return
-      const inserted = await projectsApi.addBlock(this.currentId!, blockId, withAnswer)
-      const before = this.canvasRows.slice(0, index)
-      const after = this.canvasRows.slice(index)
-      this.canvasRows = [...before, ...inserted, ...after]
+      const pid = this.currentId
+      if (!pid) return
+      const inserted = await projectsApi.addBlock(pid, blockId, withAnswer)
+      if (this.currentId !== pid) return
+      const prevRows = this.canvasRows
+      const before = prevRows.slice(0, index)
+      const after = prevRows.slice(index)
+      const nextRows = [...before, ...inserted, ...after]
+      this.canvasRows = nextRows
       // 同步顺序到后端 + 拉 answer_groups
-      await projectsApi.reorder(this.currentId!, this.canvasRows.map(r => r.id))
-      const resp = await projectsApi.blocks(this.currentId!)
+      try {
+        await projectsApi.reorder(pid, nextRows.map(r => r.id))
+      } catch (e) {
+        if (this.currentId === pid) this.canvasRows = prevRows
+        throw e
+      }
+      if (this.currentId !== pid) return
+      const resp = await projectsApi.blocks(pid)
+      if (this.currentId !== pid) return
       this.answerGroups = resp.answer_groups
     },
     async removeBlock(pbId: string) {
-      if (!this.currentId) return
-      await projectsApi.removeBlock(this.currentId, pbId)
+      const pid = this.currentId
+      if (!pid) return
+      await projectsApi.removeBlock(pid, pbId)
+      if (this.currentId !== pid) return
       this.canvasRows = this.canvasRows.filter(r => r.id !== pbId)
     },
     async reorder(newOrder: string[]) {
-      if (!this.currentId) return
-      await projectsApi.reorder(this.currentId, newOrder)
+      const pid = this.currentId
+      if (!pid) return
+      await projectsApi.reorder(pid, newOrder)
+      if (this.currentId !== pid) return
       const map = new Map(this.canvasRows.map(r => [r.id, r]))
       this.canvasRows = newOrder.map(id => map.get(id)!).filter(Boolean)
     },

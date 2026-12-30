@@ -16,7 +16,7 @@ const projects = useProjects()
 
 const studentBlankPx = computed(() => {
   if (!projects.hideAnswers) return 0
-  if (!isBigQuestion(props.row, projects.answerGroups)) return 0
+  if (!isBigQuestion(props.row, projects.answerGroups, props.row.block.content_text)) return 0
   const lines = projects.current?.student_answer_lines ?? 8
   return lines * 8  // 每行 8mm; CSS 用 mm 单位
 })

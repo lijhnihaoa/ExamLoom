@@ -194,6 +194,14 @@ async function deleteScratchBlock(blockId: string) {
     await store.loadBlocks()
   } catch (e: any) {
     errorMsg.value = `删除失败：${e?.message || e}`
+    return
+  }
+  if (projects.currentId) {
+    try {
+      await projects.reloadCurrentBlocks()
+    } catch {
+      // 忽略画布刷新偶发失败，避免误报散题删除失败
+    }
   }
 }
 

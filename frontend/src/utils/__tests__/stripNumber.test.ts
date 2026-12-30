@@ -40,10 +40,35 @@ describe('stripLeadingNumber', () => {
   it.each([
     ['  5．设...', 5, '设...'],
     ['\t5. 设...', 5, '设...'],
-    ['　5. 设...', 5, '设...'],   // 全角空格
-    ['5.设...', 5, '设...'],      // 分隔符后无空格
-    ['5. 　 设...', 5, '设...'],  // 混合空白
+    ['　5. 设...', 5, '设...'],     // 全角空格
+    ['\u00a05. 设...', 5, '设...'], // NBSP
+    ['5.设...', 5, '设...'],        // 分隔符后无空格
+    ['5. 　 设...', 5, '设...'],    // 混合空白
+    ['5 . 已知...', 5, '已知...'],  // 数字与分隔符间空白
+    ['5\u00a0．\u00a0已知', 5, '已知'],
   ])('handles whitespace %j', (text, num, expected) => {
+    expect(stripLeadingNumber(text, num)).toBe(expected)
+  })
+
+  // 半全角混配括号与括号内空白
+  it.each([
+    ['(5）若 a > 0', 5, '若 a > 0'],
+    ['（5)若 a > 0', 5, '若 a > 0'],
+    ['( 5 ）若 a > 0', 5, '若 a > 0'],
+    ['（\u00a012\u00a0)求证', 12, '求证'],
+  ])('handles mixed parentheses %j', (text, num, expected) => {
+    expect(stripLeadingNumber(text, num)).toBe(expected)
+  })
+
+  // 中文题号前缀
+  it.each([
+    ['第5题 已知...', 5, '已知...'],
+    ['第5题已知...', 5, '已知...'],
+    ['第 12 道：求证...', 12, '求证...'],
+    ['第 5 题. 设函数', 5, '设函数'],
+    ['第5题、求值', 5, '求值'],
+    ['第12题 已知', 1, '第12题 已知'],
+  ])('handles chinese numbering %j', (text, num, expected) => {
     expect(stripLeadingNumber(text, num)).toBe(expected)
   })
 })
