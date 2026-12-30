@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from ulid import ULID
 from sqlalchemy import select, func
 from sse_starlette.sse import EventSourceResponse
-from paper_splitter.db import Base, make_engine, session_scope
+from paper_splitter.db import get_or_create_engine, session_scope
 from paper_splitter.models.paper import Paper
 from paper_splitter.models.block import Block
 from paper_splitter.models.project_block import ProjectBlock
@@ -88,10 +88,7 @@ ALLOWED = {".docx"}
 
 
 def get_engine():
-    db_path = data_home() / "paper_splitter.db"
-    engine = make_engine(f"sqlite:///{db_path}")
-    Base.metadata.create_all(engine)
-    return engine
+    return get_or_create_engine(data_home() / "paper_splitter.db")
 
 
 @router.post("")

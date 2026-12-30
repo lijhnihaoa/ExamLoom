@@ -18,7 +18,7 @@ from paper_splitter.services.paths import data_home
 from paper_splitter.services.formula_preview import CONCURRENCY, _SOFFICE_BATCH_SIZE
 from paper_splitter.services.parse_queue import ParseQueue
 from paper_splitter.services.scratch_tmp import cleanup_expired
-from paper_splitter.db import session_scope
+from paper_splitter.db import dispose_engine, session_scope
 from paper_splitter.models.paper import Paper
 
 
@@ -121,6 +121,7 @@ def create_app() -> FastAPI:
         f"(override env: PAPER_SPLITTER_CONCURRENCY)",
         flush=True,
     )
+    app_db_path = data_home() / "paper_splitter.db"
     queue = ParseQueue(get_engine, concurrency=CONCURRENCY)
 
     async def _scratch_cleanup_loop():
@@ -146,6 +147,8 @@ def create_app() -> FastAPI:
             except asyncio.CancelledError:
                 pass
             await queue.stop()
+            dispose_engine(data_home() / "paper_splitter.db")
+            dispose_engine(app_db_path)
 
     app = FastAPI(title="织卷 ExamLoom", lifespan=lifespan)
     app.add_middleware(

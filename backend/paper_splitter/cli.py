@@ -7,7 +7,12 @@ import uvicorn
 from sqlalchemy.engine import Engine
 
 from paper_splitter.config import load_config
-from paper_splitter.db import make_engine, session_scope
+from paper_splitter.db import (
+    dispose_engine,
+    get_or_create_engine,
+    run_db_migrations,
+    session_scope,
+)
 from paper_splitter.services.paths import data_home
 from paper_splitter.services.reparse import reparse_paper
 
@@ -15,7 +20,7 @@ from paper_splitter.services.reparse import reparse_paper
 def _build_engine_for_cli() -> Engine:
     # 默认 sqlite:///{data_home}/paper_splitter.db ——与 web 服务一致
     db_path = data_home() / 'paper_splitter.db'
-    return make_engine(f'sqlite:///{db_path}')
+    return get_or_create_engine(db_path)
 
 
 def _list_all_paper_ids(engine) -> list[str]:
@@ -25,7 +30,9 @@ def _list_all_paper_ids(engine) -> list[str]:
 
 
 def _serve(reload: bool = False) -> None:
-    data_home().mkdir(parents=True, exist_ok=True)
+    home = data_home()
+    home.mkdir(parents=True, exist_ok=True)
+    run_db_migrations(db_path=home / "paper_splitter.db")
     cfg = load_config()
     url = f"http://{cfg.server.host}:{cfg.server.port}"
     print(f"ExamLoom starting on {url}" + (" (reload)" if reload else ""))
@@ -45,18 +52,24 @@ def _cmd_reparse(args: argparse.Namespace) -> None:
     if not args.all and not args.paper_id:
         print('ERROR: --all 或 --paper-id <id> 必选其一', file=sys.stderr)
         sys.exit(2)
-    data_home().mkdir(parents=True, exist_ok=True)
+    home = data_home()
+    home.mkdir(parents=True, exist_ok=True)
+    db_path = home / 'paper_splitter.db'
+    run_db_migrations(db_path=db_path)
     engine = _build_engine_for_cli()
-    if args.all:
-        ids = _list_all_paper_ids(engine)
-    else:
-        ids = [args.paper_id]
-    for pid in ids:
-        try:
-            stats = reparse_paper(engine, pid)
-            print(f'{pid}: {stats}')
-        except FileNotFoundError as e:
-            print(f'{pid}: SKIP ({e})', file=sys.stderr)
+    try:
+        if args.all:
+            ids = _list_all_paper_ids(engine)
+        else:
+            ids = [args.paper_id]
+        for pid in ids:
+            try:
+                stats = reparse_paper(engine, pid)
+                print(f'{pid}: {stats}')
+            except FileNotFoundError as e:
+                print(f'{pid}: SKIP ({e})', file=sys.stderr)
+    finally:
+        dispose_engine(db_path)
 
 
 def main() -> None:

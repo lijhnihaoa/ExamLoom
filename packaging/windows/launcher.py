@@ -8,9 +8,6 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from alembic import command
-from alembic.config import Config
-
 
 def resolve_base() -> Path:
     """资源根目录。冻结时为 PyInstaller 解包目录 _MEIPASS，否则为仓库 backend 上级。"""
@@ -20,11 +17,10 @@ def resolve_base() -> Path:
 
 
 def run_migrations(alembic_ini: Path, script_location: Path) -> None:
-    """编程方式执行 alembic upgrade head。db url 由 migrations/env.py 依
-    PAPER_SPLITTER_HOME（默认 ~/.paper_splitter）解析，故此处无需传 url。"""
-    cfg = Config(str(alembic_ini))
-    cfg.set_main_option("script_location", str(script_location))
-    command.upgrade(cfg, "head")
+    """委托统一数据库迁移入口执行幂等迁移（兼容存量无版本数据库与含 % 路径）。"""
+    from paper_splitter.db import run_db_migrations
+
+    run_db_migrations(alembic_ini=alembic_ini, script_location=script_location)
 
 
 def main() -> None:
@@ -59,7 +55,9 @@ def main() -> None:
     # 3) 首启迁移（幂等）。先确保数据目录存在，否则 sqlite 报 unable to open database file
     #    （与 cli.py 的 _serve 一致；冻结环境无 cli 入口，这里补上）。
     data_home().mkdir(parents=True, exist_ok=True)
-    run_migrations(base / "alembic.ini", base / "migrations")
+    ini_path = base / "alembic.ini" if (base / "alembic.ini").exists() else base / "backend" / "alembic.ini"
+    mig_path = base / "migrations" if (base / "migrations").exists() else base / "backend" / "migrations"
+    run_migrations(ini_path, mig_path)
 
     # 4) 起服务 + 开浏览器
     from paper_splitter.config import load_config
