@@ -40,11 +40,82 @@ const loading = ref(false)
 const previewResult = ref<PreviewResult | null>(null)
 const errorMessage = ref<string | null>(null)
 
+const HTML_ENTITIES: Record<string, string> = {
+  nbsp: ' ',
+  lt: '<',
+  gt: '>',
+  amp: '&',
+  quot: '"',
+  apos: "'",
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input.replace(/&(#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);/g, (full, code: string) => {
+    const lower = code.toLowerCase()
+    if (lower in HTML_ENTITIES) return HTML_ENTITIES[lower]
+    if (lower.startsWith('#x')) {
+      const cp = Number.parseInt(lower.slice(2), 16)
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full
+    }
+    if (lower.startsWith('#')) {
+      const cp = Number.parseInt(lower.slice(1), 10)
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full
+    }
+    return full
+  })
+}
+
+/** 从剪贴板 HTML 纯字符扫描提取纯文本摘要，不经过 DOMParser/innerHTML 以彻底规避 DOM XSS 汇聚点。 */
+function extractPlainTextFromHtml(html: string): string {
+  let out = ''
+  let i = 0
+  const n = html.length
+  const lowerHtml = html.toLowerCase()
+  while (i < n) {
+    if (html.charCodeAt(i) === 60 /* '<' */) {
+      const gt = html.indexOf('>', i + 1)
+      if (gt === -1) break
+      const tagBody = lowerHtml.slice(i + 1, gt).trim()
+      const tagName = tagBody.replace(/\/$/, '').trim().split(/\s+/, 1)[0]
+      if (tagName === 'script' || tagName === 'style') {
+        const closeNeedle = `</${tagName}`
+        const closeIdx = lowerHtml.indexOf(closeNeedle, gt + 1)
+        if (closeIdx === -1) break
+        const closeGt = html.indexOf('>', closeIdx + closeNeedle.length)
+        if (closeGt === -1) break
+        i = closeGt + 1
+        continue
+      }
+      if (
+        tagName === 'br' ||
+        tagName === '/p' ||
+        tagName === '/div' ||
+        tagName === '/li' ||
+        tagName === '/tr'
+      ) {
+        out += '\n'
+      }
+      i = gt + 1
+    } else {
+      const nextLt = html.indexOf('<', i)
+      if (nextLt === -1) {
+        out += html.slice(i)
+        break
+      }
+      out += html.slice(i, nextLt)
+      i = nextLt
+    }
+  }
+  return decodeHtmlEntities(out)
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{2,}/g, '\n')
+    .trim()
+}
+
 const rawTextForPreview = computed(() => {
   if (pastedText.value) return pastedText.value
-  if (pastedHtml.value && typeof DOMParser !== 'undefined') {
-    const doc = new DOMParser().parseFromString(pastedHtml.value, 'text/html')
-    return (doc.body.textContent || '').trim()
+  if (pastedHtml.value) {
+    return extractPlainTextFromHtml(pastedHtml.value)
   }
   return ''
 })

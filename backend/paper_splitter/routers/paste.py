@@ -2,6 +2,7 @@
 import asyncio
 import copy
 import json
+import os
 import re
 import shutil
 import threading
@@ -134,18 +135,33 @@ class ConfirmBody(BaseModel):
     selected_blocks: list[ConfirmBlock]
 
 
+_KNOWN_FORMULA_KINDS = {
+    "omml": "omml",
+    "inline_img": "inline_img",
+    "ole": "ole",
+    "drawing": "drawing",
+}
+_KNOWN_MEDIA_ROLES = {
+    "image": "image",
+    "ole_bin": "ole_bin",
+}
+
+
+def _with_sep(directory: Path) -> str:
+    raw = os.path.realpath(os.fspath(directory))
+    return raw if raw.endswith(os.sep) else raw + os.sep
+
+
 def _resolve_draft_image(home_resolved: Path, tmp_resolved: Path, src_rel: object) -> Path:
     """校验草稿媒体路径必须位于当前 preview 的 scratch_tmp/<preview_id>/ 目录内。"""
     if not isinstance(src_rel, str):
         raise HTTPException(400, "非法图片路径")
     try:
-        src = safe_subpath(home_resolved, src_rel)
+        src = safe_subpath(home_resolved, src_rel, allow_symlinks=False)
     except UnsafePathError:
         raise HTTPException(400, "非法图片路径")
-    if src == tmp_resolved or not src.is_relative_to(tmp_resolved):
-        raise HTTPException(400, "非法图片路径")
-    raw_candidate = home_resolved / src_rel
-    if raw_candidate.is_symlink():
+    tmp_prefix = _with_sep(tmp_resolved)
+    if not os.fspath(src).startswith(tmp_prefix):
         raise HTTPException(400, "非法图片路径")
     return src
 
@@ -164,15 +180,16 @@ def _sanitize_orphan_placeholders(text: str, formula_count: int, table_count: in
 
 def _copy_unique(src: Path, target_dir: Path) -> Path:
     target_dir.mkdir(parents=True, exist_ok=True)
-    dst = target_dir / src.name
+    dst = safe_subpath(target_dir, src.name)
     if dst.exists():
-        dst = target_dir / f"{ULID()}_{src.name}"
-    shutil.copy2(str(src), str(dst))
+        dst = safe_subpath(target_dir, f"{ULID()}_{src.name}")
+    shutil.copy2(os.fspath(src), os.fspath(dst))
     return dst
 
 
 def _remap_claimed(src: Path, tmp_resolved: Path, claimed_dir: Path) -> Path:
-    return claimed_dir / src.relative_to(tmp_resolved)
+    rel_part = os.path.relpath(os.fspath(src), os.fspath(tmp_resolved))
+    return safe_subpath(claimed_dir, rel_part, allow_symlinks=False)
 
 
 def _validate_draft_formulas(home: Path, tmp_resolved: Path, raw_formulas: object) -> list[dict]:
@@ -220,45 +237,72 @@ def _migrate_formulas(
     claimed_dir: Path,
     formulas_dir: Path,
     home: Path,
-) -> list[dict]:
+) -> tuple[list[dict], list[dict]]:
     migrated: list[dict] = []
+    media_descriptors: list[dict] = []
+    claimed_prefix = _with_sep(claimed_dir)
+
     for raw_meta in formulas:
         meta = copy.deepcopy(raw_meta)
+        clean_kind = _KNOWN_FORMULA_KINDS.get(str(meta.get("kind") or ""), "other")
         resolved_preview: Path | None = meta.pop("_resolved_preview", None)
+        server_preview_rel: str | None = None
         if resolved_preview is not None:
             claimed_preview = _remap_claimed(resolved_preview, tmp_resolved, claimed_dir)
             if claimed_preview.exists():
                 dst = _copy_unique(claimed_preview, formulas_dir)
-                meta["preview_png_path"] = str(dst.relative_to(home))
-            else:
-                meta["preview_png_path"] = None
+                server_preview_rel = str(dst.relative_to(home))
+        meta["preview_png_path"] = server_preview_rel
 
+        clean_media_for_status: list[dict] = []
         if "media" in meta and isinstance(meta["media"], list):
             new_media: list[dict] = []
             for m in meta["media"]:
                 m_copy = dict(m)
                 resolved_mp: Path | None = m_copy.pop("_resolved_path", None)
+                server_mp_rel: str | None = None
                 if resolved_mp is not None:
                     claimed_mp = _remap_claimed(resolved_mp, tmp_resolved, claimed_dir)
                     if claimed_mp.exists():
                         dst = _copy_unique(claimed_mp, formulas_dir)
-                        m_copy["path"] = str(dst.relative_to(home))
+                        server_mp_rel = str(dst.relative_to(home))
+                        m_copy["path"] = server_mp_rel
                         # 同步迁移 WMF 同级 preview/{stem}.png
-                        preview_src = claimed_mp.parent / "preview" / f"{claimed_mp.stem}.png"
+                        try:
+                            preview_src = safe_subpath(
+                                claimed_mp.parent,
+                                f"preview/{claimed_mp.stem}.png",
+                                allow_symlinks=False,
+                            )
+                        except UnsafePathError:
+                            preview_src = None
                         if (
-                            preview_src.exists()
-                            and not preview_src.is_symlink()
-                            and preview_src.resolve().is_relative_to(claimed_dir.resolve())
+                            preview_src is not None
+                            and os.fspath(preview_src).startswith(claimed_prefix)
+                            and preview_src.exists()
                         ):
-                            preview_dst = dst.parent / "preview" / f"{dst.stem}.png"
+                            preview_dst = safe_subpath(dst.parent, f"preview/{dst.stem}.png")
                             preview_dst.parent.mkdir(parents=True, exist_ok=True)
-                            shutil.copy2(str(preview_src), str(preview_dst))
+                            shutil.copy2(os.fspath(preview_src), os.fspath(preview_dst))
                     else:
                         m_copy.pop("path", None)
+                else:
+                    m_copy.pop("path", None)
                 new_media.append(m_copy)
+                clean_role = _KNOWN_MEDIA_ROLES.get(str(m_copy.get("role") or ""), "other")
+                if server_mp_rel is not None:
+                    clean_media_for_status.append({
+                        "role": clean_role,
+                        "path": server_mp_rel,
+                    })
             meta["media"] = new_media
         migrated.append(meta)
-    return migrated
+        media_descriptors.append({
+            "kind": clean_kind,
+            "preview_png_path": server_preview_rel,
+            "media": clean_media_for_status,
+        })
+    return migrated, media_descriptors
 
 
 @router.post("/confirm")
@@ -268,10 +312,13 @@ def confirm(body: ConfirmBody, engine=Depends(get_engine)):
     except UnsafePathError:
         raise HTTPException(400, "非法路径或 preview_id")
 
-    home = data_home().resolve()
-    tmp_resolved = tmp_dir.resolve()
+    home = Path(os.path.realpath(os.fspath(data_home())))
+    scratch_prefix = _with_sep(tmp_dir.parent)
+    if not os.fspath(tmp_dir).startswith(scratch_prefix):
+        raise HTTPException(400, "非法路径或 preview_id")
+    tmp_resolved = tmp_dir
 
-    with _preview_confirm_lock(str(tmp_resolved)):
+    with _preview_confirm_lock(os.fspath(tmp_resolved)):
         if not tmp_dir.exists():
             raise HTTPException(400, "preview_id 无效或已过期")
 
@@ -297,8 +344,8 @@ def confirm(body: ConfirmBody, engine=Depends(get_engine)):
             tables_plan = _validate_draft_tables(draft.get("tables"))
             resolved_plan.append((cb, kept_srcs, formulas_plan, tables_plan))
 
-        # 原子抢占暂存目录（同时防护跨进程竞态）
-        claimed_dir = tmp_dir.parent / f".{body.preview_id}.confirming.{ULID()}"
+        # 原子抢占暂存目录（使用纯服务端生成目录名，不拼入用户输入 preview_id）
+        claimed_dir = safe_subpath(tmp_dir.parent, f".confirming.{ULID()}")
         try:
             tmp_dir.rename(claimed_dir)
         except FileNotFoundError:
@@ -334,14 +381,14 @@ def confirm(body: ConfirmBody, engine=Depends(get_engine)):
                         dst = _copy_unique(claimed_src, block_d)
                         image_paths_kept.append(str(dst.relative_to(home)))
 
-                    migrated_formulas = _migrate_formulas(
+                    migrated_formulas, media_descriptors = _migrate_formulas(
                         formulas_plan, tmp_resolved, claimed_dir, block_d / "formulas", home
                     )
                     image_path_joined = ";".join(image_paths_kept) if image_paths_kept else None
                     image_meta_list = build_image_display_meta(image_path_joined)
                     ms = compute_media_status(
                         image_path=image_path_joined,
-                        formulas=migrated_formulas,
+                        formulas=media_descriptors,
                     )
                     sanitized_text = _sanitize_orphan_placeholders(
                         cb.content_text, len(migrated_formulas), len(tables_plan)

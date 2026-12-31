@@ -67,6 +67,46 @@ describe('PasteQuestion', () => {
     wrapper.unmount()
   })
 
+  it('仅含 text/html 剪贴板内容时，不调用 DOMParser 也能安全提取纯文本并过滤 script/style', async () => {
+    vi.mocked(pasteApi.previewFromClipboard).mockResolvedValue({
+      preview_id: 'prev-html-only',
+      blocks: [],
+      multi_detected: false,
+      failed: true,
+      failure_reason: '内容过短',
+    })
+
+    const parseSpy = vi.spyOn(DOMParser.prototype, 'parseFromString')
+    try {
+      const ev = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent
+      Object.defineProperty(ev, 'clipboardData', {
+        value: {
+          getData: (type: string) =>
+            type === 'text/html'
+              ? '<div><p>1. 设 &lt;x&gt; &amp; y</p><script>alert("xss")</script><style>.a{color:red}</style><p>求值</p></div>'
+              : '',
+          files: [],
+        },
+      })
+
+      const wrapper = mount(PasteQuestionDialog)
+      await wrapper.find('[data-test="paste-area"]').element.dispatchEvent(ev)
+      await flushPromises()
+      await wrapper.find('[data-test="next-step"]').trigger('click')
+      await flushPromises()
+
+      expect(parseSpy).not.toHaveBeenCalled()
+      await wrapper.find('button.force').trigger('click')
+      await flushPromises()
+
+      const textarea = wrapper.find('textarea.text-area')
+      expect((textarea.element as HTMLTextAreaElement).value).toBe('1. 设 <x> & y\n求值')
+      wrapper.unmount()
+    } finally {
+      parseSpy.mockRestore()
+    }
+  })
+
   it('解析失败时点击「强行作为单个题块」，切出含原粘贴文本的编辑卡片并可成功入库', async () => {
     const failedResult: PreviewResult = {
       preview_id: 'prev-fail-1',

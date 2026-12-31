@@ -109,6 +109,30 @@ def test_safe_subpath_blocks_backslash_traversal_under_posix_semantics(tmp_path,
             safe_subpath(root, bad)
 
 
+def test_safe_subpath_disallow_symlinks_and_avoids_path_resolve(tmp_path, monkeypatch):
+    """回归测试：safe_subpath 支持 allow_symlinks=False 拦截符号链接，且不触发 Path.resolve Sink。"""
+    import os as _os
+
+    root = tmp_path / "root"
+    root.mkdir()
+    real_file = root / "real.png"
+    real_file.write_bytes(_ONE_PX_PNG)
+
+    def _forbid_resolve(self, *args, **kwargs):
+        raise AssertionError("safe_subpath 不应调用 Path.resolve() 以满足 CodeQL 静态分析")
+
+    monkeypatch.setattr(Path, "resolve", _forbid_resolve)
+
+    # 正常文件在 allow_symlinks=False 下通过，且全程未调 Path.resolve()
+    checked = safe_subpath(root, "real.png", allow_symlinks=False)
+    assert _os.path.normcase(str(checked)) == _os.path.normcase(_os.path.realpath(str(real_file)))
+
+    # 模拟该路径为符号链接时，allow_symlinks=False 必须拒绝
+    monkeypatch.setattr(_os.path, "islink", lambda p: str(p).endswith("link.png"))
+    with pytest.raises(UnsafePathError):
+        safe_subpath(root, "link.png", allow_symlinks=False)
+
+
 def test_paper_dir_path_is_readonly_and_resolve_media_path_works(tmp_path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir()

@@ -21,7 +21,12 @@ def validate_safe_id(identifier: str) -> str:
     return identifier
 
 
-def safe_subpath(root: Path, rel: str | Path) -> Path:
+def safe_subpath(
+    root: Path,
+    rel: str | Path,
+    *,
+    allow_symlinks: bool = True,
+) -> Path:
     """将相对路径安全解析在 root 内部，严禁绝对路径、盘符覆盖或越界穿透。"""
     if rel is None or not isinstance(rel, (str, Path)):
         raise UnsafePathError("非法相对路径")
@@ -34,19 +39,32 @@ def safe_subpath(root: Path, rel: str | Path) -> Path:
         raise UnsafePathError(f"禁止绝对路径或盘符路径: {rel_str!r}")
 
     # 统一将反斜杠归一化为正斜杠，确保 POSIX (Linux/macOS) 下同样识别 '..\' 路径穿越
-    rel_path = Path(rel_str.replace("\\", "/"))
+    rel_norm = rel_str.replace("\\", "/")
+    rel_path = Path(rel_norm)
     if rel_path.is_absolute() or rel_path.drive or rel_path.root:
         raise UnsafePathError(f"禁止绝对路径或根路径: {rel_str!r}")
 
     try:
-        root_resolved = Path(root).resolve()
-        target = (root_resolved / rel_path).resolve()
+        safe_base = os.path.realpath(os.fspath(root))
+        base_prefix = safe_base if safe_base.endswith(os.sep) else safe_base + os.sep
+        norm_target = os.path.normpath(os.path.join(safe_base, rel_norm))
     except (OSError, ValueError, RuntimeError) as exc:
         raise UnsafePathError(f"路径解析失败: {rel_str!r}") from exc
 
-    if target == root_resolved or not target.is_relative_to(root_resolved):
+    if not norm_target.startswith(base_prefix):
         raise UnsafePathError(f"路径越界: {rel_str!r}")
-    return target
+
+    if not allow_symlinks and os.path.islink(norm_target):
+        raise UnsafePathError(f"禁止符号链接路径: {rel_str!r}")
+
+    try:
+        target_path = os.path.realpath(norm_target)
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise UnsafePathError(f"路径解析失败: {rel_str!r}") from exc
+
+    if not target_path.startswith(base_prefix):
+        raise UnsafePathError(f"路径越界: {rel_str!r}")
+    return Path(target_path)
 
 
 def data_home() -> Path:
