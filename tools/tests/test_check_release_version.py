@@ -116,10 +116,12 @@ def test_validate_release_accepts_utf8_bom_version_files(tmp_path: Path):
 
 
 def test_publish_release_notes_extracts_current_version_from_changelog():
+    current_version = read_versions(ROOT)["backend/pyproject.toml"]
+    tag = f"v{current_version}"
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8-sig")
-    notes = publish_release.release_notes("v1.2.1", "a" * 40, False, changelog)
-    assert not notes.startswith("下载 ExamLoom-Setup-v1.2.1.exe"), (
-        "CHANGELOG.md 缺少 1.2.1 章节正文，导致发布说明为空"
+    notes = publish_release.release_notes(tag, "a" * 40, False, changelog)
+    assert not notes.startswith(f"下载 ExamLoom-Setup-{tag}.exe"), (
+        f"CHANGELOG.md 缺少 {current_version} 章节正文，导致发布说明为空"
     )
-    body = notes.split("\n\n下载 ExamLoom-Setup-v1.2.1.exe", 1)[0].strip()
-    assert body, "CHANGELOG.md 缺少 1.2.1 章节正文，导致发布说明为空"
+    body = notes.split(f"\n\n下载 ExamLoom-Setup-{tag}.exe", 1)[0].strip()
+    assert body, f"CHANGELOG.md 缺少 {current_version} 章节正文，导致发布说明为空"
