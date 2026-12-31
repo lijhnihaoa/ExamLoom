@@ -4,7 +4,12 @@ from html import escape
 from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
-from paper_splitter.exporters.docx import _lookup_answer
+from paper_splitter.exporters.docx import (
+    _lookup_answer,
+    _normalize_row_rowspans,
+    _normalize_row_spans,
+    resolve_page_layout,
+)
 from paper_splitter.services.formula_preview import ensure_previews_for_paper
 from paper_splitter.services.image_sizing import (
     BLOCK_IMG_MAX_WIDTH_PCT,
@@ -12,10 +17,23 @@ from paper_splitter.services.image_sizing import (
     INLINE_IMG_HEIGHT_EM,
     inline_img_height_em,
 )
+from paper_splitter.services.paths import UnsafePathError, resolve_media_path
 
 TPL_DIR = Path(__file__).parent / "templates"
 
 _PLACEHOLDER_RE = re.compile(r'⟦([FT])(\d+)⟧')
+
+
+def _safe_media_path(raw: object) -> Path | None:
+    if raw is None or not isinstance(raw, (str, Path)):
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        return resolve_media_path(text)
+    except UnsafePathError:
+        return None
 
 
 def _formula_image_path(meta: dict) -> Path | None:
@@ -26,14 +44,14 @@ def _formula_image_path(meta: dict) -> Path | None:
     """
     pp = meta.get('preview_png_path')
     if pp:
-        p = Path(pp)
-        if p.exists() and p.suffix.lower() == '.png':
+        p = _safe_media_path(pp)
+        if p is not None and p.exists() and p.suffix.lower() == '.png':
             return p
     for m in meta.get('media', []) or []:
         if m.get('role') != 'image':
             continue
-        wmf = Path(m.get('path', ''))
-        if not wmf.exists():
+        wmf = _safe_media_path(m.get('path'))
+        if wmf is None or not wmf.exists():
             continue
         png = wmf.parent / 'preview' / f"{wmf.stem}.png"
         if not png.exists():
@@ -77,7 +95,7 @@ def _render_cell_html(text: str, formulas: list[dict]) -> str:
         elif kind == 'T':
             parts.append('[表格]')
         else:
-            parts.append(escape(m.group(0)))
+            parts.append('[公式]')
         last = m.end()
     if last < len(text):
         parts.append(escape(text[last:]))
@@ -88,10 +106,31 @@ def _render_table_html(meta: dict, formulas: list[dict]) -> str:
     cells = meta.get('cells') or []
     if not cells:
         return ''
+    raw_cell_spans = meta.get('cell_spans') if isinstance(meta.get('cell_spans'), list) else []
+    raw_cell_rowspans = meta.get('cell_rowspans') if isinstance(meta.get('cell_rowspans'), list) else []
     rows_html = []
-    for row in cells:
-        cells_html = ''.join(f'<td>{_render_cell_html(str(c), formulas)}</td>' for c in row)
-        rows_html.append(f'<tr>{cells_html}</tr>')
+    for r_idx, row in enumerate(cells):
+        spans = _normalize_row_spans(
+            row, raw_cell_spans[r_idx] if r_idx < len(raw_cell_spans) else None
+        )
+        rowspans = _normalize_row_rowspans(
+            row, raw_cell_rowspans[r_idx] if r_idx < len(raw_cell_rowspans) else None
+        )
+        tds = []
+        for c, span, rspan in zip(row, spans, rowspans):
+            if rspan == 0:
+                continue
+            content = _render_cell_html(str(c), formulas)
+            attrs = []
+            if span > 1:
+                attrs.append(f'colspan="{span}"')
+            if rspan > 1:
+                attrs.append(f'rowspan="{rspan}"')
+            if attrs:
+                tds.append(f'<td {" ".join(attrs)}>{content}</td>')
+            else:
+                tds.append(f'<td>{content}</td>')
+        rows_html.append(f'<tr>{"".join(tds)}</tr>')
     return '<table class="inline-tbl">' + ''.join(rows_html) + '</table>'
 
 
@@ -126,8 +165,10 @@ def _render_content_html(text: str | None,
                 parts.append('[公式]')
         elif kind == 'T' and 1 <= idx <= len(tables):
             parts.append(_render_table_html(tables[idx - 1], formulas))
+        elif kind == 'F':
+            parts.append('[公式]')
         else:
-            parts.append(escape(m.group(0)))
+            parts.append('[表格]')
         last = m.end()
     if last < len(text):
         parts.append(escape(text[last:]))
@@ -174,10 +215,14 @@ def _render_html(project: dict, rows: list[dict],
     )
     tpl = env.get_template("paper.html.j2")
     css_path = (TPL_DIR / "paper.css").as_uri()
+    page_w_mm, page_h_mm, margin_mm = resolve_page_layout(project)
     return tpl.render(
         project=project, rows=enriched, css_path=css_path,
         effective_mode=mode, answer_summary=summary,
         student_answer_lines=project.get("student_answer_lines") or 8,
+        page_w_mm=f"{page_w_mm:g}",
+        page_h_mm=f"{page_h_mm:g}",
+        margin_mm=f"{margin_mm:g}",
         sizing={
             'block_max_width_pct': BLOCK_IMG_MAX_WIDTH_PCT,
             'fx_img_h_em': INLINE_FORMULA_HEIGHT_EM,
@@ -188,19 +233,30 @@ def _render_html(project: dict, rows: list[dict],
 
 def _block_image_parts(block: dict) -> list[dict]:
     raw = block.get("image_path") or ""
-    paths = [p for p in raw.split(";") if p]
+    paths = [p.strip() for p in raw.split(";") if p.strip()]
     try:
         metas = json.loads(block.get("image_meta")) if block.get("image_meta") else []
     except (TypeError, ValueError):
         metas = []
     out: list[dict] = []
-    for idx, path in enumerate(paths):
+    for idx, raw_path in enumerate(paths):
+        resolved = _safe_media_path(raw_path)
+        if resolved is None or not resolved.exists():
+            continue
+        try:
+            uri = resolved.resolve().as_uri()
+        except (OSError, ValueError):
+            continue
         meta = metas[idx] if idx < len(metas) and isinstance(metas[idx], dict) else {}
         try:
             pct = int(meta.get("display_width_pct"))
         except (TypeError, ValueError):
             pct = BLOCK_IMG_MAX_WIDTH_PCT
-        out.append({"path": path, "display_width_pct": pct})
+        out.append({
+            "path": str(resolved),
+            "uri": uri,
+            "display_width_pct": pct,
+        })
     return out
 
 

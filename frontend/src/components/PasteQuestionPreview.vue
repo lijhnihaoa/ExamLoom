@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import { pasteApi, type PreviewResult, type PasteDraft, type ConfirmSelectedBlock } from '../api/paste'
 
-const props = defineProps<{ result: PreviewResult }>()
+const props = defineProps<{ result: PreviewResult; rawText?: string }>()
 const emit = defineEmits<{ back: []; done: [] }>()
 
 type EditableDraft = PasteDraft & {
@@ -27,31 +27,93 @@ const drafts = ref<EditableDraft[]>(
 )
 
 const splitMode = ref(true)
+const forcedOverride = ref(false)
 const submitting = ref(false)
 const errorMessage = ref<string | null>(null)
 
-const visibleDrafts = computed(() => {
-  if (props.result.multi_detected && !splitMode.value) {
-    return [{
-      ...drafts.value[0],
-      editedText: drafts.value.map(d => d.editedText).join('\n\n'),
-      editedType: 'essay',
-      keptImageIndices: drafts.value.flatMap(d => d.keptImageIndices),
-    }]
+const mergedType = ref('essay')
+const mergedText = ref('')
+const mergedImages = ref<string[]>([])
+const mergedKeptIndices = ref<number[]>([])
+const mergedFormulas = ref<Record<string, unknown>[]>([])
+const mergedTables = ref<Record<string, unknown>[]>([])
+
+const activeDrafts = computed(() => drafts.value.filter(d => !d.excluded))
+
+function shiftPlaceholders(text: string, fOffset: number, tOffset: number): string {
+  if (!fOffset && !tOffset) return text
+  return text.replace(/⟦([FT])(\d+)⟧/g, (_, kind: string, numStr: string) => {
+    const idx = parseInt(numStr, 10)
+    return kind === 'F' ? `⟦F${idx + fOffset}⟧` : `⟦T${idx + tOffset}⟧`
+  })
+}
+
+function shiftTableCells(
+  table: Record<string, unknown>,
+  fOffset: number,
+  tOffset: number,
+): Record<string, unknown> {
+  if (!Array.isArray(table.cells)) return { ...table }
+  const remappedCells = table.cells.map(row =>
+    Array.isArray(row)
+      ? row.map(cell => (typeof cell === 'string' ? shiftPlaceholders(cell, fOffset, tOffset) : cell))
+      : row,
+  )
+  return { ...table, cells: remappedCells }
+}
+
+function syncMergedDraft() {
+  const active = activeDrafts.value
+  let fOffset = 0
+  let tOffset = 0
+  const textParts: string[] = []
+  const formulasAcc: Record<string, unknown>[] = []
+  const tablesAcc: Record<string, unknown>[] = []
+
+  for (const d of active) {
+    const draftFormulas = Array.isArray(d.formulas) ? d.formulas : []
+    const draftTables = Array.isArray(d.tables) ? d.tables : []
+    textParts.push(shiftPlaceholders(d.editedText, fOffset, tOffset))
+    for (const f of draftFormulas) formulasAcc.push(f)
+    for (const t of draftTables) tablesAcc.push(shiftTableCells(t, fOffset, tOffset))
+    fOffset += draftFormulas.length
+    tOffset += draftTables.length
   }
-  return drafts.value.filter(d => !d.excluded)
-})
+
+  mergedText.value = textParts.join('\n\n')
+  mergedFormulas.value = formulasAcc
+  mergedTables.value = tablesAcc
+  mergedImages.value = active.flatMap(d =>
+    d.keptImageIndices.map(i => d.image_paths[i]).filter((p): p is string => Boolean(p))
+  )
+  mergedKeptIndices.value = mergedImages.value.map((_, i) => i)
+  mergedType.value = 'essay'
+}
+
+function enterMergeMode() {
+  if (!splitMode.value) return
+  syncMergedDraft()
+  splitMode.value = false
+}
+
+function removeMergedImage(idx: number) {
+  mergedKeptIndices.value = mergedKeptIndices.value.filter(i => i !== idx)
+}
 
 function toggleStripNumber(d: EditableDraft) {
   if (!d.stripped_number) return
   if (d.stripped) {
-    d.editedText = `${d.stripped_number} ${d.editedText}`
+    if (!d.editedText.trimStart().startsWith(d.stripped_number)) {
+      d.editedText = `${d.stripped_number} ${d.editedText}`
+    }
     d.stripped = false
   } else {
     if (d.editedText.startsWith(d.stripped_number)) {
       d.editedText = d.editedText.slice(d.stripped_number.length).trimStart()
+      d.stripped = true
+    } else {
+      d.stripped = false
     }
-    d.stripped = true
   }
 }
 
@@ -68,33 +130,64 @@ async function onConfirm() {
   submitting.value = true
   errorMessage.value = null
   try {
+    let draftsPayload: PasteDraft[]
     let selected: ConfirmSelectedBlock[]
     if (props.result.multi_detected && !splitMode.value) {
-      const all = drafts.value
+      if (!activeDrafts.value.length) {
+        errorMessage.value = '至少保留一道题'
+        submitting.value = false
+        return
+      }
+      const finalImages = mergedImages.value.filter((_, i) => mergedKeptIndices.value.includes(i))
+      // 构造合成草稿并汇总所有未排除草稿的保留图片、公式与表格元数据（全部位于本次 scratch_tmp/<preview_id>/ 内）
+      draftsPayload = [{
+        draft_index: 0,
+        type: mergedType.value as PasteDraft['type'],
+        content_text: mergedText.value,
+        image_paths: finalImages,
+        stripped_number: null,
+        formulas: mergedFormulas.value,
+        tables: mergedTables.value,
+      }]
       selected = [{
         draft_index: 0,
-        type: 'essay',
-        content_text: all.map(d => d.editedText).join('\n\n'),
-        keep_image_indices: all[0].keptImageIndices,
+        type: mergedType.value,
+        content_text: mergedText.value,
+        keep_image_indices: finalImages.map((_, i) => i),
         force_unknown: false,
       }]
+    } else if (forcedOverride.value) {
+      const kept = activeDrafts.value
+      draftsPayload = kept.map((d, i) => ({
+        draft_index: i,
+        type: d.editedType as PasteDraft['type'],
+        content_text: d.editedText,
+        image_paths: d.image_paths,
+        stripped_number: null,
+      }))
+      selected = kept.map((d, i) => ({
+        draft_index: i,
+        type: d.editedType,
+        content_text: d.editedText,
+        keep_image_indices: d.keptImageIndices,
+        force_unknown: d.forceUnknown,
+      }))
     } else {
-      selected = drafts.value
-        .filter(d => !d.excluded)
-        .map(d => ({
-          draft_index: d.draft_index,
-          type: d.editedType,
-          content_text: d.editedText,
-          keep_image_indices: d.keptImageIndices,
-          force_unknown: d.forceUnknown,
-        }))
+      draftsPayload = props.result.blocks
+      selected = activeDrafts.value.map(d => ({
+        draft_index: d.draft_index,
+        type: d.editedType,
+        content_text: d.editedText,
+        keep_image_indices: d.keptImageIndices,
+        force_unknown: d.forceUnknown,
+      }))
     }
     if (!selected.length) {
       errorMessage.value = '至少保留一道题'
       submitting.value = false
       return
     }
-    await pasteApi.confirm(props.result.preview_id, props.result.blocks, selected)
+    await pasteApi.confirm(props.result.preview_id, draftsPayload, selected)
     emit('done')
   } catch (e: any) {
     errorMessage.value = e?.message || '保存失败'
@@ -104,24 +197,26 @@ async function onConfirm() {
 }
 
 function onForceUnknown() {
+  const initialText = props.rawText || props.result.blocks[0]?.content_text || ''
   drafts.value = [{
     draft_index: 0,
     type: 'unknown',
-    content_text: '',
+    content_text: initialText,
     image_paths: [],
     stripped_number: null,
-    editedText: '',
+    editedText: initialText,
     editedType: 'unknown',
     keptImageIndices: [],
     stripped: false,
     excluded: false,
     forceUnknown: true,
   }]
+  forcedOverride.value = true
 }
 </script>
 
 <template>
-  <div v-if="result.failed" class="preview-failed">
+  <div v-if="result.failed && !forcedOverride" class="preview-failed">
     <div class="fail-banner">
       ⚠ 加工失败：{{ result.failure_reason || '未识别到完整题目' }}
     </div>
@@ -142,45 +237,70 @@ function onForceUnknown() {
         <button :class="{ active: splitMode }" @click="splitMode = true">
           ● 拆成 {{ result.blocks.length }} 个题块（推荐）
         </button>
-        <button :class="{ active: !splitMode }" @click="splitMode = false">
+        <button :class="{ active: !splitMode }" @click="enterMergeMode">
           ○ 合并为 1 个题块
         </button>
       </div>
     </div>
 
     <div class="draft-list">
-      <div v-for="d in visibleDrafts" :key="d.draft_index" class="draft-card">
+      <div v-if="result.multi_detected && !splitMode" class="draft-card">
         <div class="card-head">
-          <select v-model="d.editedType" class="type-select">
+          <select v-model="mergedType" class="type-select">
             <option value="choice">选择题</option>
             <option value="fill">填空题</option>
             <option value="essay">解答题</option>
             <option value="unknown">未识别</option>
           </select>
-          <span v-if="d.stripped_number" class="stripped-chip">
-            {{ d.stripped ? `已剥离题号 "${d.stripped_number}"` : `题号 "${d.stripped_number}" 未剥` }}
-            <a @click="toggleStripNumber(d)">{{ d.stripped ? '还原' : '剥离' }}</a>
-          </span>
-          <span class="grow"></span>
-          <a
-            v-if="result.multi_detected && splitMode && visibleDrafts.length > 1"
-            class="exclude"
-            @click="d.excluded = true"
-          >✕ 不要这个</a>
         </div>
-        <textarea v-model="d.editedText" class="text-area" rows="4"></textarea>
-        <div v-if="d.image_paths.length" class="images">
+        <textarea v-model="mergedText" class="text-area" rows="6"></textarea>
+        <div v-if="mergedImages.length" class="images">
           <div
-            v-for="(p, i) in d.image_paths"
+            v-for="(p, i) in mergedImages"
             :key="i"
             class="img-thumb"
-            :class="{ removed: !d.keptImageIndices.includes(i) }"
+            :class="{ removed: !mergedKeptIndices.includes(i) }"
           >
             <img :src="imageUrl(p)" alt="img">
-            <button v-if="d.keptImageIndices.includes(i)" class="del" @click="removeImage(d, i)">×</button>
+            <button v-if="mergedKeptIndices.includes(i)" class="del" @click="removeMergedImage(i)">×</button>
           </div>
         </div>
       </div>
+
+      <template v-else>
+        <div v-for="d in activeDrafts" :key="d.draft_index" class="draft-card">
+          <div class="card-head">
+            <select v-model="d.editedType" class="type-select">
+              <option value="choice">选择题</option>
+              <option value="fill">填空题</option>
+              <option value="essay">解答题</option>
+              <option value="unknown">未识别</option>
+            </select>
+            <span v-if="d.stripped_number" class="stripped-chip">
+              {{ d.stripped ? `已剥离题号 "${d.stripped_number}"` : `题号 "${d.stripped_number}" 未剥` }}
+              <a @click="toggleStripNumber(d)">{{ d.stripped ? '还原' : '剥离' }}</a>
+            </span>
+            <span class="grow"></span>
+            <a
+              v-if="result.multi_detected && splitMode && activeDrafts.length > 1"
+              class="exclude"
+              @click="d.excluded = true"
+            >✕ 不要这个</a>
+          </div>
+          <textarea v-model="d.editedText" class="text-area" rows="4"></textarea>
+          <div v-if="d.image_paths.length" class="images">
+            <div
+              v-for="(p, i) in d.image_paths"
+              :key="i"
+              class="img-thumb"
+              :class="{ removed: !d.keptImageIndices.includes(i) }"
+            >
+              <img :src="imageUrl(p)" alt="img">
+              <button v-if="d.keptImageIndices.includes(i)" class="del" @click="removeImage(d, i)">×</button>
+            </div>
+          </div>
+        </div>
+      </template>
     </div>
 
     <div class="footer">

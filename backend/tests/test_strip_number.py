@@ -27,6 +27,24 @@ from paper_splitter.services.strip_number import strip_leading_number
     ("5.设...", 5, "设..."),
     # 分隔符后有空白（混合半/全角）
     ("5. 　 设...", 5, "设..."),
+    # 数字与分隔符间有空白及 NBSP (\u00a0)
+    ("5 . 已知", 5, "已知"),
+    ("\u00a05\u00a0．\u00a0已知", 5, "已知"),
+    # 半全角混配括号与括号内外空白
+    ("(5）已知", 5, "已知"),
+    ("（5)已知", 5, "已知"),
+    ("( 5 ) 已知", 5, "已知"),
+    ("（\u00a05\u00a0）\u00a0已知", 5, "已知"),
+    # 中文题号前缀
+    ("第5题 已知", 5, "已知"),
+    ("第 12 道：如图", 12, "如图"),
+    ("第3题.设 x", 3, "设 x"),
+    ("第12题 设...", 1, "第12题 设..."),
 ])
 def test_strip_leading_number(text, num, expected):
     assert strip_leading_number(text, num) == expected
+
+
+def test_strip_line_leading_ws_nbsp():
+    from paper_splitter.services.strip_number import strip_line_leading_ws
+    assert strip_line_leading_ws("\u00a0\u3000 题目\n\u00a0选项") == "题目\n选项"

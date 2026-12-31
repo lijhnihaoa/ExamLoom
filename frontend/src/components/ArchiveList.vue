@@ -11,6 +11,7 @@ defineProps<{
 defineEmits<{
   (e: 'restore', id: string): void
   (e: 'export', item: any): void
+  (e: 'export-docx', item: any): void
   (e: 'toggle', id: string): void
 }>()
 </script>
@@ -29,6 +30,7 @@ defineEmits<{
           <span class="al-name">{{ labelOf(item) }}</span>
           <span v-if="!selectMode" class="al-actions" @click.stop>
             <button v-if="showExport" class="al-export" @click="$emit('export', item)">导出 PDF</button>
+            <button v-if="showExport" class="al-export-docx" @click="$emit('export-docx', item)">导出 Word</button>
             <button class="al-restore" @click="$emit('restore', item.id)">恢复</button>
           </span>
         </div>

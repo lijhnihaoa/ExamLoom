@@ -800,35 +800,68 @@ def _finalize_cell_text(cell, doc, formula_dir: Path | None,
 
 def _build_table_meta(tbl_elem, doc=None, formula_dir: Path | None = None,
                       block_formulas: list[dict] | None = None) -> dict:
-    """从 <w:tbl> 抽 cells 二维数组 + 保留原 XML。"""
+    """从 <w:tbl> 抽 cells 二维数组 + 水平/纵向合并信息 + 保留原 XML。"""
     rows: list[list[str]] = []
     cell_spans: list[list[int]] = []
-    for tr in tbl_elem.findall(f'{{{NS["w"]}}}tr'):
+    cell_rowspans: list[list[int]] = []
+    active_vmerge: dict[int, tuple[int, int]] = {}
+    has_vmerge = False
+    for r_idx, tr in enumerate(tbl_elem.findall(f'{{{NS["w"]}}}tr')):
         row: list[str] = []
         spans: list[int] = []
-        for tc in tr.findall(f'{{{NS["w"]}}}tc'):
+        rowspans: list[int] = []
+        col_cursor = 0
+        for c_idx, tc in enumerate(tr.findall(f'{{{NS["w"]}}}tc')):
             cell = _Cell(tc, None)
-            grid_span = tc.find(f'.//{{{NS["w"]}}}gridSpan')
+            tc_pr = tc.find(f'{{{NS["w"]}}}tcPr')
+            grid_span = tc_pr.find(f'{{{NS["w"]}}}gridSpan') if tc_pr is not None else None
             span_raw = grid_span.get(f'{{{NS["w"]}}}val') if grid_span is not None else None
             try:
                 span = max(1, int(span_raw)) if span_raw is not None else 1
             except ValueError:
                 span = 1
+
+            vmerge = tc_pr.find(f'{{{NS["w"]}}}vMerge') if tc_pr is not None else None
+            if vmerge is None:
+                for col in range(col_cursor, col_cursor + span):
+                    active_vmerge.pop(col, None)
+                rowspan = 1
+            else:
+                has_vmerge = True
+                vm_val = vmerge.get(f'{{{NS["w"]}}}val')
+                if vm_val == 'restart':
+                    for col in range(col_cursor + 1, col_cursor + span):
+                        active_vmerge.pop(col, None)
+                    active_vmerge[col_cursor] = (r_idx, c_idx)
+                    rowspan = 1
+                elif col_cursor in active_vmerge:
+                    sr, sc = active_vmerge[col_cursor]
+                    cell_rowspans[sr][sc] += 1
+                    rowspan = 0
+                else:
+                    rowspan = 1
+
             if doc is None or block_formulas is None:
                 text = cell.text.strip()
             else:
                 text = _finalize_cell_text(cell, doc, formula_dir, block_formulas).strip()
             row.append(text)
             spans.append(span)
+            rowspans.append(rowspan)
+            col_cursor += span
         rows.append(row)
         cell_spans.append(spans)
-    return {
+        cell_rowspans.append(rowspans)
+    meta = {
         'rows': len(rows),
         'cols': max((sum(r) for r in cell_spans), default=0),
         'cells': rows,
         'cell_spans': cell_spans,
         'xml': etree.tostring(tbl_elem, encoding='unicode'),
     }
+    if has_vmerge:
+        meta['cell_rowspans'] = cell_rowspans
+    return meta
 
 
 _RE_NUM_HEAD = re.compile(r'题\s*号')
@@ -897,7 +930,7 @@ def _extract_questions_from_table(
                     buf.append(_MARKER)
                     pending.append(val)  # type: ignore[arg-type]
             segment_raw = ''.join(buf)
-            segment_clean = segment_raw.replace(_MARKER, '')
+            segment_clean = segment_raw.replace(_MARKER, '□')
             if not segment_clean.strip():
                 continue
 
@@ -949,7 +982,18 @@ def _extract_items_from_answer_table(
         seg = ''.join(buf).rstrip('\n')
         return _finalize_segment(seg, block_formulas, pending)
 
-    rows = [[_cell_finalized(c) for c in r.cells] for r in tbl.rows]
+    rows: list[list[str]] = []
+    for r in tbl.rows:
+        row_vals: list[str] = []
+        seen_tc: dict[int, str] = {}
+        for c in r.cells:
+            # 同一行内 gridSpan 合并单元格会重复返回指向同一 <w:tc> 的 _Cell 对象；
+            # 按 id(c._tc) 去重缓存结果，既避免公式重复落盘，又保持网格列索引对齐。
+            tc_id = id(c._tc)
+            if tc_id not in seen_tc:
+                seen_tc[tc_id] = _cell_finalized(c)
+            row_vals.append(seen_tc[tc_id])
+        rows.append(row_vals)
     items: list[dict] = []
     for k in range(0, len(rows), 2):
         r0, r1 = rows[k], rows[k + 1]
@@ -1157,19 +1201,21 @@ def _crop_inline_img(png_path: Path, wmf_bbox: dict | None,
     扫描个个忠实、该校正从不帮忙只帮倒忙，故移除。显示尺寸由 image_sizing/CSS 控制。
     """
     try:
-        from PIL import Image
-        img = Image.open(png_path).convert('RGB')
+        from PIL import Image, ImageChops
+        with Image.open(png_path) as raw:
+            img = raw.convert('RGB')
         w, h = img.size
-        pixels = list(img.getdata())
-        non_white = [(i % w, i // w) for i, px in enumerate(pixels)
-                     if any(c < threshold for c in px)]
-        if not non_white:
+        r, g, b = img.split()
+        # 与原 any(c < threshold for c in px) 严格等价：三通道最小值 < threshold 即视为非白墨迹
+        min_ch = ImageChops.darker(ImageChops.darker(r, g), b)
+        bbox = min_ch.point(lambda p: 255 if p < threshold else 0).getbbox()
+        if bbox is None:
             return
-        xs, ys = zip(*non_white)
-        x0 = max(0, min(xs) - pad)
-        y0 = max(0, min(ys) - pad)
-        x1 = min(w, max(xs) + pad + 1)
-        y1 = min(h, max(ys) + pad + 1)
+        bx0, by0, bx1, by1 = bbox
+        x0 = max(0, bx0 - pad)
+        y0 = max(0, by0 - pad)
+        x1 = min(w, bx1 + pad)
+        y1 = min(h, by1 + pad)
 
         if (x1 - x0) < w or (y1 - y0) < h:
             img.crop((x0, y0, x1, y1)).save(png_path)
@@ -1180,9 +1226,11 @@ def _crop_inline_img(png_path: Path, wmf_bbox: dict | None,
 def _batch_wmf_to_png(blocks: list[ParsedBlock]) -> None:
     """把 blocks 里 image_path 及 inline_img formula 引用的 .wmf/.emf 批量转 PNG。
 
-    一次 soffice 调用覆盖所有需要转的文件,~110ms/张。转换失败的保留原文件不阻塞解析。
+    统一通过 soffice_runner 调用：遵守全局信号量、无头环境变量与进程树超时管控。
+    转换失败的保留原文件不阻塞解析。
     """
-    import os, shutil, subprocess, tempfile
+    import shutil
+    import subprocess
     wmf_srcs: list[Path] = []
     for b in blocks:
         if b.image_path:
@@ -1202,8 +1250,13 @@ def _batch_wmf_to_png(blocks: list[ParsedBlock]) -> None:
     if not wmf_srcs:
         return
 
-    from paper_splitter.services.formula_preview import _resolve_soffice
-    soffice = _resolve_soffice()
+    from paper_splitter.services import formula_preview
+    from paper_splitter.services.soffice_runner import (
+        resolve_soffice,
+        run_soffice,
+        temp_soffice_dir,
+    )
+    soffice = resolve_soffice()
     if soffice is None:
         return
 
@@ -1221,30 +1274,24 @@ def _batch_wmf_to_png(blocks: list[ParsedBlock]) -> None:
                     inline_srcs[Path(pp)] = f.get('wmf_bbox')
 
     conversions: dict[Path, Path] = {}
-    for outdir, srcs in by_dir.items():
-        with tempfile.TemporaryDirectory(dir=outdir) as tmp:
-            lo_home = Path(tmp) / "lo-home"
-            lo_home.mkdir(parents=True, exist_ok=True)
-            env = os.environ.copy()
-            env.update({
-                "HOME": str(lo_home),
-                "XDG_CONFIG_HOME": str(lo_home / ".config"),
-                "XDG_CACHE_HOME": str(lo_home / ".cache"),
-            })
+    for _outdir, srcs in by_dir.items():
+        with temp_soffice_dir(prefix="examl_word_wmf_") as tmp:
             try:
-                subprocess.run(
-                    [soffice, f'-env:UserInstallation={lo_home.resolve().as_uri()}',
-                     '--headless', '--convert-to', 'png',
-                     '--outdir', str(tmp), *[str(s) for s in srcs]],
-                    check=True, capture_output=True, timeout=300, env=env,
+                run_soffice(
+                    soffice,
+                    "png",
+                    srcs,
+                    outdir=tmp,
+                    timeout=300,
+                    lock=formula_preview.soffice_global_lock,
                 )
-            except subprocess.SubprocessError:
+            except (subprocess.SubprocessError, OSError):
                 continue
             for s in srcs:
-                raw = Path(tmp) / f"{s.stem}.png"
+                raw = tmp / f"{s.stem}.png"
                 if raw.exists():
                     dst = s.with_suffix('.png')
-                    shutil.move(str(raw), str(dst))
+                    shutil.copy2(str(raw), str(dst))
                     s.unlink(missing_ok=True)
                     if s in inline_srcs:
                         _crop_inline_img(dst, inline_srcs[s])
@@ -1428,11 +1475,21 @@ def _detect_paren_scope(doc) -> str:
     朝阳/密云类卷子有 `1.` 主题号 → 'sub'（`（N）` 是子小问，行为不变）；
     平谷/延庆类卷子全用 `（N）` 主题号 → 'main'（让主循环把 `（N）` 当主题切）。
     """
+    in_preamble_notice = False
     for child in doc.element.body:
         if etree.QName(child).localname != 'p':
             continue
         text = Paragraph(child, doc.part).text.strip()
         if not text:
+            continue
+        # 与 parse_word 主循环一致：跳过《考生须知》/《注意事项》，防止须知里的 `1.` 锁死全卷 paren_scope
+        if in_preamble_notice:
+            if is_section_header(text):
+                in_preamble_notice = False
+            else:
+                continue
+        elif _NOTICE_HEADER_RE.match(text):
+            in_preamble_notice = True
             continue
         r = detect(text)  # 默认 paren_scope='sub'，pre-scan 阶段 arabic_paren 结果不影响判断
         if r is not None and r.scope == 'main' and r.rule == 'arabic_dot':
@@ -1578,7 +1635,7 @@ def parse_word(path: Path, out_dir: Path | None = None) -> list[ParsedBlock]:
             _buf_probe: list[str] = []
             for _k, _v in inline:
                 _buf_probe.append(_v if _k == 'text' else _MARKER)  # type: ignore[arg-type]
-            _seg_probe = ''.join(_buf_probe).replace(_MARKER, '')
+            _seg_probe = ''.join(_buf_probe).replace(_MARKER, '□')
             np_prefix = _maybe_synthesize_numpr_prefix(
                 p._element, num_map, num_counters, max_main_seen, _seg_probe, paren_scope,
             )
@@ -1594,7 +1651,7 @@ def parse_word(path: Path, out_dir: Path | None = None) -> list[ParsedBlock]:
                 buf.append(_MARKER)
                 pending.append(val)  # type: ignore[arg-type]
         segment_raw = ''.join(buf)
-        segment_clean = segment_raw.replace(_MARKER, '')
+        segment_clean = segment_raw.replace(_MARKER, '□')
 
         # 被断行拆开的 section_header 续行合并:挂起的分节标题括号未闭合,
         # 且本段不是新分节/答案标记/主题号时,直接拼接补全(断行续接,无分隔符)。

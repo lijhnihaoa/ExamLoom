@@ -7,13 +7,13 @@ from paper_splitter.parsers.word import (
 
 
 def parse_pdf_text(path: Path) -> list[ParsedBlock]:
-    doc = fitz.open(path)
     lines: list[str] = []
-    for page in doc:
-        for line in page.get_text("text").splitlines():
-            line = line.strip()
-            if line:
-                lines.append(line)
+    with fitz.open(path) as doc:
+        for page in doc:
+            for line in page.get_text("text").splitlines():
+                line = line.strip()
+                if line:
+                    lines.append(line)
 
     region = "question"
     q_order = a_order = 0

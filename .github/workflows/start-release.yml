@@ -28,6 +28,16 @@ jobs:
           token: ${{ secrets.RELEASE_TOKEN }}
           fetch-depth: 0
 
+      - name: 校验 CHANGELOG.md 包含目标版本章节
+        shell: pwsh
+        run: |
+          $v = "${{ inputs.version }}"
+          $escaped = [regex]::Escape($v)
+          $changelog = Get-Content -LiteralPath 'CHANGELOG.md' -Raw -Encoding UTF8
+          if ($changelog -notmatch "(?m)^## $escaped(?![\d.])") {
+            throw "CHANGELOG.md 缺少 ## $v 章节，请先补充版本说明后再发版。"
+          }
+
       - name: 同步 5 处版本号
         shell: pwsh
         run: ./packaging/windows/bump-version.ps1 "${{ inputs.version }}"
@@ -62,9 +72,27 @@ jobs:
           $prNum = $env:PR_NUM
           $deadline = (Get-Date).AddMinutes(25)
           $merged = $false
+          $failConclusions = @('FAILURE','TIMED_OUT','CANCELLED','ACTION_REQUIRED','STARTUP_FAILURE')
+          $failStates = @('FAILURE','ERROR')
           while ((Get-Date) -lt $deadline) {
-            gh pr merge $prNum --squash --delete-branch 2>$null | Out-Null
-            if ($LASTEXITCODE -eq 0) { $merged = $true; break }
+            $raw = gh pr view $prNum --json state,mergeable,mergeStateStatus,statusCheckRollup
+            if ($LASTEXITCODE -ne 0) { throw "查询 PR #$prNum 状态失败" }
+            $pr = $raw | ConvertFrom-Json
+            if ($pr.state -eq 'MERGED') { $merged = $true; break }
+            if ($pr.state -eq 'CLOSED') { throw "PR #$prNum 已关闭，终止发版。" }
+            if ($pr.mergeStateStatus -eq 'DIRTY') { throw "PR #$prNum 存在合并冲突，终止发版。" }
+            $failed = @($pr.statusCheckRollup | Where-Object {
+              ($_.conclusion -and ($failConclusions -contains $_.conclusion.ToUpperInvariant())) -or
+              ($_.state -and ($failStates -contains $_.state.ToUpperInvariant()))
+            })
+            if ($failed.Count -gt 0) {
+              $names = ($failed | ForEach-Object { if ($_.name) { $_.name } else { $_.context } }) -join ', '
+              throw "PR #$prNum 检查失败（$names），终止发版。"
+            }
+            if ($pr.mergeStateStatus -eq 'CLEAN' -or $pr.mergeStateStatus -eq 'HAS_HOOKS') {
+              gh pr merge $prNum --squash --delete-branch
+              if ($LASTEXITCODE -eq 0) { $merged = $true; break }
+            }
             Start-Sleep -Seconds 30
           }
           if (-not $merged) { throw "等待 CI 通过并合并超时（PR #$prNum）" }

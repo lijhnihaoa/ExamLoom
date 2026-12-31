@@ -7,17 +7,24 @@ libwmf/wmf2gd 对 MathType 的 Symbol 字体渲染不完整(∈/≤/∞ 等会�
 import math
 import shutil
 import subprocess
-import tempfile
 import threading
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from PIL import Image, ImageChops
 
+from paper_splitter.services.soffice_runner import (
+    resolve_soffice as _runner_resolve_soffice,
+    run_soffice,
+    soffice_env as _runner_soffice_env,
+    temp_soffice_dir,
+)
+
+
 def _resolve_soffice() -> str | None:
     """soffice 可执行文件路径。PAPER_SPLITTER_SOFFICE 优先（捆绑 LibreOffice 用），
     否则回落 PATH 探测。"""
-    return os.environ.get("PAPER_SPLITTER_SOFFICE") or shutil.which("soffice")
+    return _runner_resolve_soffice()
 
 
 _SOFFICE = _resolve_soffice()
@@ -191,17 +198,16 @@ def _convert_batch(wmfs: list[Path], preview_dir: Path, timeout: int) -> int:
     if not wmfs:
         return 0
 
-    # 临时 outdir 用 mkdtemp,保证每次独占路径
-    raw_dir = Path(tempfile.mkdtemp(prefix="_raw_", dir=preview_dir))
-    profile_dir = Path(tempfile.mkdtemp(prefix="_profile_", dir=preview_dir))
-    runtime_dir = Path(tempfile.mkdtemp(prefix="_runtime_", dir=preview_dir))
-    try:
-        env = _soffice_env(runtime_dir)
-        subprocess.run(
-            [_SOFFICE, f"-env:UserInstallation={profile_dir.as_uri()}",
-             "--headless", "--convert-to", "png",
-             "--outdir", str(raw_dir), *[str(w) for w in wmfs]],
-            check=True, capture_output=True, timeout=timeout, env=env,
+    # raw 输出、profile 与 runtime 均建在系统临时目录，退出时容错清理，
+    # 防止 Windows 下 soffice.bin 晚几毫秒释放文件锁引发 WinError 32。
+    with temp_soffice_dir(prefix="examl_wmf_raw_") as raw_dir:
+        run_soffice(
+            _SOFFICE,
+            "png",
+            wmfs,
+            outdir=raw_dir,
+            timeout=timeout,
+            lock=None,  # 调用方 _convert_chunk_locked 已持有全局信号量
         )
         converted = 0
         for w in wmfs:
@@ -211,18 +217,10 @@ def _convert_batch(wmfs: list[Path], preview_dir: Path, timeout: int) -> int:
                 _trim_white(raw, dst)
                 converted += 1
         return converted
-    finally:
-        shutil.rmtree(raw_dir, ignore_errors=True)
-        shutil.rmtree(profile_dir, ignore_errors=True)
-        shutil.rmtree(runtime_dir, ignore_errors=True)
 
 
 def _soffice_env(runtime_dir: Path) -> dict[str, str]:
-    env = os.environ.copy()
-    env["XDG_RUNTIME_DIR"] = str(runtime_dir)
-    env["SAL_USE_VCLPLUGIN"] = "svp"
-    env.pop("DISPLAY", None)
-    return env
+    return _runner_soffice_env(runtime_dir)
 
 
 def _trim_white(src: Path, dst: Path, margin: int = 4) -> None:

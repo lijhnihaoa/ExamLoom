@@ -36,6 +36,34 @@ def key(path):
     return os.path.normcase(os.path.realpath(path))
 
 
+def find_vendored_license(base_name, version, licenses_dir=None):
+    """按精确版本、无版本号通用补丁、同包名前缀版本文件三级顺序查找许可补丁。"""
+    root = Path(licenses_dir) if licenses_dir is not None else HERE / "licenses"
+    exact = root / f"{base_name}-{version}.txt"
+    if exact.is_file():
+        return exact
+    generic = root / f"{base_name}.txt"
+    if generic.is_file():
+        return generic
+    pattern = re.compile(rf"^{re.escape(base_name)}-(\d+(?:\.\d+)*)\.txt$")
+    candidates = []
+    target_major = version.split(".", 1)[0]
+    if root.is_dir():
+        for entry in root.iterdir():
+            if not entry.is_file():
+                continue
+            match = pattern.fullmatch(entry.name)
+            if not match:
+                continue
+            ver_tuple = tuple(int(part) for part in match.group(1).split("."))
+            same_major = 1 if match.group(1).split(".", 1)[0] == target_major else 0
+            candidates.append((same_major, ver_tuple, entry))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return candidates[0][2]
+
+
 def python_notices(analysis, out, review):
     # PyInstaller's analysis stores (destination, original path, entry type)
     # triples for modules, binaries and data. Match origins to wheel RECORDs.
@@ -74,8 +102,10 @@ def python_notices(analysis, out, review):
         if declared:
             target.mkdir(parents=True, exist_ok=True)
             (target / "METADATA-License.txt").write_text(declared + "\n", encoding="utf-8")
-        vendored = HERE / "licenses" / f"{name.lower()}-{dist.version}.txt"
-        if not count and not vendored.is_file() and not ("copyright" in declared.lower() and len(declared) > 600):
+        vendored = find_vendored_license(name.lower(), dist.version)
+        if not count and vendored is not None:
+            copy(vendored, target / vendored.name)
+        if not count and vendored is None and not ("copyright" in declared.lower() and len(declared) > 600):
             review.append(f"Python {name} {dist.version}: no full license text identified")
         packages[name] = dist.version
     if not {"pymupdf", "pyinstaller"} <= {name.lower() for name in packages}:
@@ -107,8 +137,10 @@ def node_notices(frontend, out, review):
         for p in notices:
             copy(p, target / p.name)
         if not notices:
-            vendored = HERE / "licenses" / f"{name.replace('/', '+')}-{version}.txt"
-            if not vendored.is_file():
+            vendored = find_vendored_license(name.replace("/", "+"), version)
+            if vendored is not None:
+                copy(vendored, target / vendored.name)
+            else:
                 review.append(f"npm {name} {version}: no license file in package")
     return packages
 

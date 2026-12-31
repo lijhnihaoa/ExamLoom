@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch, nextTick } from 'vue'
+import { computed, ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { VueDraggableNext } from 'vue-draggable-next'
 import { usePapers } from '../stores/papers'
 import { useProjects } from '../stores/projects'
 import { papersApi, type Block } from '../api/papers'
+import { onEsc, offEsc } from '../utils/escBus'
 import FormulaImg from './FormulaImg.vue'
 import PasteQuestionDialog from './PasteQuestionDialog.vue'
 import InlineError from './InlineError.vue'
@@ -131,8 +132,30 @@ const realCount = computed(() =>
 function addToCanvas(blockId: string) {
   const b = filtered.value.find(x => x.id === blockId)
   if (!b || b.type === 'section_header') return
+  if (!projects.currentId) {
+    errorMsg.value = '请先在顶栏选择或新建一个组卷'
+    return
+  }
   const withAnswer = !!projects.current?.drag_with_answer
   projects.addBlock(blockId, withAnswer)
+}
+
+async function deleteFailedPaper() {
+  const p = selectedPaper.value
+  if (!p) return
+  if (!confirm(`确认删除解析失败的试卷「${p.filename}」？`)) return
+  try {
+    await store.remove(p.id)
+    if (projects.currentId) {
+      try {
+        await projects.reloadCurrentBlocks()
+      } catch {
+        // 刷新画布失败不阻塞删除结果
+      }
+    }
+  } catch (e: any) {
+    errorMsg.value = `删除失败：${e?.message || e}`
+  }
 }
 
 const errorMsg = ref<string | null>(null)
@@ -187,6 +210,14 @@ watch([() => store.selectedId, () => store.region], () => {
   selectedIds.value = new Set()
 })
 
+onMounted(() => onEsc('block-grid-select', () => {
+  if (!selectMode.value) return false
+  selectMode.value = false
+  selectedIds.value = new Set()
+  return true
+}))
+onUnmounted(() => offEsc('block-grid-select'))
+
 async function deleteScratchBlock(blockId: string) {
   if (!confirm('删除这道散题？引用了它的组卷画布内容会一并消失。')) return
   try {
@@ -194,6 +225,14 @@ async function deleteScratchBlock(blockId: string) {
     await store.loadBlocks()
   } catch (e: any) {
     errorMsg.value = `删除失败：${e?.message || e}`
+    return
+  }
+  if (projects.currentId) {
+    try {
+      await projects.reloadCurrentBlocks()
+    } catch {
+      // 忽略画布刷新偶发失败，避免误报散题删除失败
+    }
   }
 }
 
@@ -201,6 +240,10 @@ const imageUrl = (id: string) => papersApi.imageUrl(id)
 
 function cellSpan(b: Block, tableIdx: number, rowIdx: number, cellIdx: number): number {
   return b.tables_meta?.[tableIdx - 1]?.cell_spans?.[rowIdx]?.[cellIdx] ?? 1
+}
+
+function cellRowSpan(b: Block, tableIdx: number, rowIdx: number, cellIdx: number): number {
+  return b.tables_meta?.[tableIdx - 1]?.cell_rowspans?.[rowIdx]?.[cellIdx] ?? 1
 }
 
 function imageStyle(b: Block, idx: number) {
@@ -299,6 +342,7 @@ function cloneToPending(b: Block) {
       <div class="bg-empty-icon">⚠</div>
       <div class="bg-empty-msg err">解析失败</div>
       <div class="bg-empty-sub">{{ selectedPaper?.error_message || '未知错误' }}</div>
+      <button class="bg-fail-del" @click="deleteFailedPaper">删除此试卷</button>
     </div>
   </div>
 
@@ -470,10 +514,13 @@ function cloneToPending(b: Block) {
               ><tr
                 v-for="(row, ri) in b.tables_meta?.[part.idx - 1]?.cells || []"
                 :key="ri"
-              ><td
+              ><template
                 v-for="(cell, ci) in row"
                 :key="ci"
+              ><td
+                v-if="cellRowSpan(b, part.idx, ri, ci) !== 0"
                 :colspan="cellSpan(b, part.idx, ri, ci)"
+                :rowspan="cellRowSpan(b, part.idx, ri, ci) > 1 ? cellRowSpan(b, part.idx, ri, ci) : undefined"
               ><template
                 v-for="(cellPart, cpi) in splitContent(cell)"
                 :key="cpi"
@@ -485,7 +532,7 @@ function cloneToPending(b: Block) {
                 :kind="b.formulas_meta?.[cellPart.idx - 1]?.kind"
                 :height-em="b.formulas_meta?.[cellPart.idx - 1]?.height_em"
                 :media-status="b.media_status"
-              /><template v-else-if="cellPart.kind === 'text'">{{ cellPart.value }}</template><template v-else>{{ cell }}</template></template></td></tr></table><template v-else>{{ part.value }}</template></template></pre>
+              /><template v-else-if="cellPart.kind === 'text'">{{ cellPart.value }}</template><template v-else>{{ cell }}</template></template></td></template></tr></table><template v-else>{{ part.value }}</template></template></pre>
               <div v-if="b.image_path" class="inline-imgs">
                 <img
                   v-for="(_, i) in b.image_path.split(';').filter(Boolean)"
@@ -848,7 +895,8 @@ function cloneToPending(b: Block) {
   line-height: 1;
   padding: 0;
 }
-.q-card.scratch:hover .qc-del {
+.q-card.scratch:hover .qc-del,
+.q-card.scratch:focus-within .qc-del {
   display: flex;
 }
 .qc-del:hover {
@@ -939,7 +987,21 @@ function cloneToPending(b: Block) {
 .bg-empty-sub {
   font-size: var(--text-sm);
   margin-top: 6px;
-  color: var(--color-gray-300);
+  color: var(--color-gray-400);
+}
+.bg-fail-del {
+  margin-top: 14px;
+  padding: 6px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-red-border);
+  background: var(--color-white);
+  color: var(--color-red-fg);
+  font-size: var(--text-base);
+  font-weight: 500;
+  cursor: pointer;
+}
+.bg-fail-del:hover {
+  background: var(--color-red-bg);
 }
 .empty-inline {
   padding: 20px;

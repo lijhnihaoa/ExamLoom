@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { markRaw } from 'vue'
 import { papersApi, type Paper, type Block } from '../api/papers'
 
 // select/setRegion 命中 cache 时的 silent refresh 延后窗口（毫秒）。
@@ -25,13 +26,10 @@ function sortPapers(list: Paper[]): Paper[] {
   return [...scratch, ...rest]
 }
 
-// TODO: 间歇 bug 诊断 — 上传高峰期选 done 卷子偶发"题目 0"
-// 用 console.warn 才能被 vite 转发到 dev server log (.run/frontend.log)
-// 修好后整段连同所有 bg(...) 调用一并删除
-function bg(action: string, details?: Record<string, unknown>): void {
-  const ts = new Date().toISOString().slice(11, 23)
-  console.warn('[bg]', ts, action, details ?? '')
-}
+// 轮询接管时判定试卷是否已进入可展示题块的状态。
+const DISPLAYABLE_STATUSES = new Set([
+  'structure_ready', 'preview_ready', 'partial_ready', 'media_ready', 'done',
+])
 
 export const usePapers = defineStore('papers', {
   state: () => ({
@@ -64,7 +62,6 @@ export const usePapers = defineStore('papers', {
       }
       this.clearRefreshRetry()
       this.papers = sortPapers(list)
-      bg('refresh', { n: this.papers.length })
       // 不再为每个 in-flight paper 单独订阅 SSE（旧实现会撑爆 6 connection
       // limit）；改为：选中哪份才订哪份，其余通过 polling 周期性拉 list。
       this.ensurePapersPoll()
@@ -127,10 +124,9 @@ export const usePapers = defineStore('papers', {
       this.unsubscribeOne()
 
       const base = import.meta.env.DEV ? 'http://localhost:4100' : ''
-      const es = new EventSource(`${base}/api/papers/${pid}/progress`)
+      const es = markRaw(new EventSource(`${base}/api/papers/${pid}/progress`))
       this.currentSub = es
       this.currentSubPid = pid
-      bg('sse:subscribe', { pid })
 
       const patch = (data: Partial<Paper>) => {
         const p = this.papers.find(x => x.id === pid)
@@ -148,7 +144,6 @@ export const usePapers = defineStore('papers', {
           stage_message: 'structure_ready',
         })
         if (d.displayable !== false && this.selectedId === pid) {
-          bg('sse:structure_ready -> loadBlocks', { pid, displayable: d.displayable })
           this.loadBlocks()
         }
       })
@@ -162,7 +157,6 @@ export const usePapers = defineStore('papers', {
         const ids: string[] | undefined = d.ready_block_ids
         if (this.selectedId !== pid) return
         if (Array.isArray(ids) && ids.length && this.blocks.length) {
-          bg('sse:preview_ready (patch media_status)', { pid, idsN: ids.length, blocksN: this.blocks.length })
           const set = new Set(ids)
           for (const b of this.blocks) {
             if (set.has(b.id)) {
@@ -172,7 +166,6 @@ export const usePapers = defineStore('papers', {
           }
         } else {
           // SSE replay / structure_ready 没触发 → 降级
-          bg('sse:preview_ready -> loadBlocks (fallback)', { pid, idsN: ids?.length, blocksN: this.blocks.length })
           this.loadBlocks()
         }
       })
@@ -184,30 +177,43 @@ export const usePapers = defineStore('papers', {
           stage_message: d.stage || 'media_ready',
         })
         if (this.selectedId === pid) {
-          bg('sse:media_ready -> silentReload', { pid })
           this.silentReloadAndMerge()
         }
       })
       es.addEventListener('done', () => {
         patch({ status: 'done', progress: 100 })
-        bg('sse:done -> auto unsubscribe + silentReload', { pid })
         this.unsubscribeOne()
         if (this.selectedId === pid) this.silentReloadAndMerge()
       })
       es.addEventListener('failed', e => {
         const d = JSON.parse((e as MessageEvent).data)
         patch({ status: 'failed', error_message: d.error })
-        bg('sse:failed -> auto unsubscribe', { pid })
         this.unsubscribeOne()
+      })
+      es.addEventListener('error', () => {
+        if (this.currentSub !== es) return
+        // SSE 断线/报错时及时卸载并让轮询接管，防止 pollPapersList 持续跳过导致死锁
+        this.unsubscribeOne()
+        this.ensurePapersPoll()
       })
     },
     unsubscribeOne() {
       if (this.currentSub) {
-        bg('sse:unsubscribe', { pid: this.currentSubPid })
         this.currentSub.close()
       }
       this.currentSub = null
       this.currentSubPid = null
+    },
+    clearBlocksCacheFor(id: string) {
+      for (const key of [...this.blocksCache.keys()]) {
+        if (key.startsWith(`${id}:`)) this.blocksCache.delete(key)
+      }
+    },
+    clearSilentRefreshTimer() {
+      if (this.silentRefreshTimer) {
+        clearTimeout(this.silentRefreshTimer)
+        this.silentRefreshTimer = null
+      }
     },
     ensurePapersPoll() {
       // 只在还有 in-flight paper 时跑轮询；全部 done/failed 后自动停。
@@ -218,12 +224,10 @@ export const usePapers = defineStore('papers', {
         return
       }
       if (this.papersPollTimer) return
-      bg('poll:start', { interval: PAPERS_POLL_INTERVAL_MS })
       this.papersPollTimer = setInterval(() => this.pollPapersList(), PAPERS_POLL_INTERVAL_MS)
     },
     stopPapersPoll() {
       if (this.papersPollTimer) {
-        bg('poll:stop')
         clearInterval(this.papersPollTimer)
         this.papersPollTimer = null
       }
@@ -236,25 +240,50 @@ export const usePapers = defineStore('papers', {
         return  // 忽略偶发失败，下次再试
       }
       const byId = new Map(fresh.map(p => [p.id, p]))
+      let shouldLoadSelectedBlocks = false
+      let shouldSilentReloadSelected = false
       // 1. 更新已有 paper 的 status/progress（跳过 currentSub 对应那份 —
       // SSE 实时数据比 list 写库滞后更新）
       for (const local of this.papers) {
         if (local.id.startsWith('__pending__')) continue
         if (this.currentSubPid === local.id) continue
         const fp = byId.get(local.id)
-        if (fp) Object.assign(local, fp)
+        if (!fp) continue
+        const prevStatus = local.status
+        Object.assign(local, fp)
+        if (local.id === this.selectedId && prevStatus !== fp.status && DISPLAYABLE_STATUSES.has(fp.status)) {
+          if (this.blocks.length === 0) shouldLoadSelectedBlocks = true
+          else shouldSilentReloadSelected = true
+        }
       }
       // 2. 删除其它 tab/进程删掉的 paper
       const freshIds = new Set(fresh.map(p => p.id))
       this.papers = sortPapers(
         this.papers.filter(p => freshIds.has(p.id) || p.id.startsWith('__pending__'))
       )
+      if (this.selectedId && !this.selectedId.startsWith('__pending__') && !freshIds.has(this.selectedId)) {
+        const deletedId = this.selectedId
+        this.selectedId = null
+        this.blocks = []
+        this.clearBlocksCacheFor(deletedId)
+        this.clearSilentRefreshTimer()
+        if (this.currentSubPid === deletedId) this.unsubscribeOne()
+        shouldLoadSelectedBlocks = false
+        shouldSilentReloadSelected = false
+      } else if (this.currentSubPid && !freshIds.has(this.currentSubPid)) {
+        this.unsubscribeOne()
+      }
+      if (shouldLoadSelectedBlocks) {
+        void this.loadBlocks()
+      } else if (shouldSilentReloadSelected) {
+        void this.silentReloadAndMerge()
+      }
       // 3. 处理 selected paper 被其它途径完成 / 失败的情况：转为 done/failed
       // 后该 paper 不再 in-flight，下一轮 ensurePapersPoll 会自动停 timer。
       this.ensurePapersPoll()
     },
     scheduleSilentRefresh() {
-      if (this.silentRefreshTimer) clearTimeout(this.silentRefreshTimer)
+      this.clearSilentRefreshTimer()
       this.silentRefreshTimer = setTimeout(() => {
         this.silentRefreshTimer = null
         this.silentReloadAndMerge()
@@ -262,11 +291,9 @@ export const usePapers = defineStore('papers', {
     },
     async select(id: string) {
       if (id.startsWith('__pending__')) return
-      const prevId = this.selectedId
       this.selectedId = id
       const key = `${id}:${this.region}`
       const cached = this.blocksCache.get(key)
-      bg('select', { id, prevId, region: this.region, cacheHit: !!cached, cachedN: cached?.length, curBlocksN: this.blocks.length })
 
       // SSE 切换：只订阅当前 selected paper（如果还在解析中）
       const paper = this.papers.find(p => p.id === id)
@@ -279,27 +306,21 @@ export const usePapers = defineStore('papers', {
 
       if (cached) {
         this.blocks = cached  // 瞬时显示，无闪空
-        bg('blocks-set:select-cache-hit', { n: cached.length, key })
         this.scheduleSilentRefresh()
       } else {
         this.blocks = []
-        bg('blocks-set:select-cache-miss-reset', { key })
         await this.loadBlocks()
       }
     },
     setRegion(r: 'question' | 'answer') {
-      const prev = this.region
       this.region = r
       const key = `${this.selectedId}:${r}`
       const cached = this.blocksCache.get(key)
-      bg('setRegion', { from: prev, to: r, paper: this.selectedId, cacheHit: !!cached, cachedN: cached?.length })
       if (cached) {
         this.blocks = cached
-        bg('blocks-set:setRegion-cache-hit', { n: cached.length, key })
         this.scheduleSilentRefresh()
       } else {
         this.blocks = []
-        bg('blocks-set:setRegion-cache-miss-reset', { key })
         this.loadBlocks()
       }
     },
@@ -307,42 +328,36 @@ export const usePapers = defineStore('papers', {
       const requestId = ++this.blocksRequestSeq
       const selectedId = this.selectedId
       const region = this.region
-      bg('loadBlocks:start', { seq: requestId, paper: selectedId, region })
       if (!selectedId) {
         this.blocks = []
-        bg('blocks-set:loadBlocks-no-selected', {})
         return
       }
-      const blocks = await papersApi.blocks(selectedId, region)
-      const stale = requestId !== this.blocksRequestSeq
-      const contextChanged = this.selectedId !== selectedId || this.region !== region
-      bg('loadBlocks:resp', {
-        seq: requestId, curSeq: this.blocksRequestSeq, paper: selectedId, region,
-        n: blocks.length, stale, contextChanged,
-      })
-      if (stale) return
-      if (contextChanged) return
+      let blocks: Block[]
+      try {
+        blocks = await papersApi.blocks(selectedId, region)
+      } catch {
+        return
+      }
+      if (requestId !== this.blocksRequestSeq) return
+      if (this.selectedId !== selectedId || this.region !== region) return
       this.blocks = blocks
-      bg('blocks-set:loadBlocks-write', { n: blocks.length, paper: selectedId, region })
       this.blocksCache.set(`${selectedId}:${region}`, blocks)
     },
     async silentReloadAndMerge() {
-      if (this.silentRefreshTimer) {
-        clearTimeout(this.silentRefreshTimer)
-        this.silentRefreshTimer = null
-      }
+      this.clearSilentRefreshTimer()
+      const seq = this.blocksRequestSeq
       const selectedId = this.selectedId
       const region = this.region
-      const prevN = this.blocks.length
-      bg('silent:start', { paper: selectedId, region, prevN })
       if (!selectedId) return
-      const fresh = await papersApi.blocks(selectedId, region)
-      const contextChanged = this.selectedId !== selectedId || this.region !== region
-      bg('silent:resp', {
-        paper: selectedId, region, freshN: fresh.length,
-        prevN: this.blocks.length, contextChanged,
-      })
-      if (contextChanged) return
+      let fresh: Block[]
+      try {
+        fresh = await papersApi.blocks(selectedId, region)
+      } catch {
+        return
+      }
+      // 期间若发生显式 loadBlocks 或切换上下文，丢弃滞后的静默快照
+      if (this.blocksRequestSeq !== seq) return
+      if (this.selectedId !== selectedId || this.region !== region) return
       const byId = new Map(fresh.map(b => [b.id, b]))
       for (const b of this.blocks) {
         const f = byId.get(b.id)
@@ -350,28 +365,27 @@ export const usePapers = defineStore('papers', {
           b.media_status = f.media_status
           b.missing_media_count = f.missing_media_count
           b.media_error = f.media_error
+          b.formulas_meta = f.formulas_meta
+          b.image_meta = f.image_meta
+          b.tables_meta = f.tables_meta
+          b.answer_items = f.answer_items
+          b.content_text = f.content_text
         }
       }
-      // 防御：如果 fresh 比当前多/少（理论不发生），整体替换
-      if (this.blocks.length !== fresh.length) {
+      const idMismatch = this.blocks.length !== fresh.length || this.blocks.some(b => !byId.has(b.id))
+      if (idMismatch) {
         this.blocks = fresh
-        bg('blocks-set:silent-replace', { n: fresh.length, prevN, paper: selectedId, region })
       }
       this.blocksCache.set(`${selectedId}:${region}`, this.blocks)
     },
     async remove(id: string) {
       await papersApi.remove(id)
       this.papers = this.papers.filter(p => p.id !== id)
-      for (const key of [...this.blocksCache.keys()]) {
-        if (key.startsWith(`${id}:`)) this.blocksCache.delete(key)
-      }
+      this.clearBlocksCacheFor(id)
       if (this.selectedId === id) {
         this.selectedId = null
         this.blocks = []
-        if (this.silentRefreshTimer) {
-          clearTimeout(this.silentRefreshTimer)
-          this.silentRefreshTimer = null
-        }
+        this.clearSilentRefreshTimer()
       }
       if (this.currentSubPid === id) this.unsubscribeOne()
       this.ensurePapersPoll()
@@ -380,11 +394,14 @@ export const usePapers = defineStore('papers', {
     async archive(id: string) {
       await papersApi.setArchived(id, true)
       this.papers = this.papers.filter(p => p.id !== id)
+      this.clearBlocksCacheFor(id)
       if (this.selectedId === id) {
         this.selectedId = null
         this.blocks = []
+        this.clearSilentRefreshTimer()
       }
       if (this.currentSubPid === id) this.unsubscribeOne()
+      this.ensurePapersPoll()
     },
     // 恢复:从已归档调回活跃列表。后端返回该 paper,插回并按规则排序。
     async unarchive(id: string): Promise<Paper> {

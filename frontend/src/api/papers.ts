@@ -28,6 +28,7 @@ export interface TableMeta {
   cols: number
   cells: string[][]
   cell_spans?: number[][]
+  cell_rowspans?: number[][]
 }
 
 export interface ImageMeta {
@@ -82,7 +83,6 @@ export const papersApi = {
     api.get(`/api/papers/${paperId}/blocks`, { params: { region } }).then(r => r.data),
   remove: (id: string) => api.delete(`/api/papers/${id}`),
   removeBlock: (blockId: string) => api.delete(`/api/blocks/${blockId}`),
-  retry: (id: string) => api.post(`/api/papers/${id}/retry`),
   imageUrl: (blockId: string): string => {
     const base = api.defaults.baseURL || ''
     return `${base}/api/blocks/${blockId}/image`

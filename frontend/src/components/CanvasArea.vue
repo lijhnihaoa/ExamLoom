@@ -4,13 +4,16 @@ import { VueDraggableNext } from 'vue-draggable-next'
 import CanvasHeader from './CanvasHeader.vue'
 import CanvasBlock from './CanvasBlock.vue'
 import EmptyState from './EmptyState.vue'
+import InlineError from './InlineError.vue'
 import { useProjects } from '../stores/projects'
 import type { ProjectBlockRow, AnswerItem, AnswerGroup } from '../api/projects'
 import { computeDisplayNumbers } from '../utils/displayNumbers'
+import { restitchPairs } from '../utils/restitchPairs'
 
 const projects = useProjects()
 
 const localList = ref<ProjectBlockRow[]>([...projects.canvasRows])
+const errorMsg = ref<string | null>(null)
 
 watch(() => projects.canvasRows, (rows) => { localList.value = [...rows] }, { deep: true })
 
@@ -24,8 +27,11 @@ function lookupAnswer(row: ProjectBlockRow): { item: AnswerItem; group: AnswerGr
   if (row.slot !== 'question') return null
   const num = row.block.original_number
   if (num == null) return null
+  const pairedId = row.block.paired_block_id
   for (const g of projects.answerGroups) {
     if (g.paper_id !== row.block.paper_id) continue
+    // 已配对独立解答块的大题不得匹配其他题型的答案组，仅允许命中其自身配对块
+    if (pairedId && g.block_id !== pairedId) continue
     const it = g.answer_items.find(i => i.num === num)
     if (it) return { item: it, group: g }
   }
@@ -37,34 +43,6 @@ function rowAnswerForDisplay(row: ProjectBlockRow): { item: AnswerItem; group: A
   return lookupAnswer(row)
 }
 
-// 解答题 Q+A 是两个独立 ProjectBlock,但用户视角是一题。
-// 重排后让 paired answer 自动黏在 question 后面,谁拖谁带都管用。
-function restitchPairs(rows: ProjectBlockRow[]): ProjectBlockRow[] {
-  const byBlockId = new Map(rows.map(r => [r.block.id, r]))
-  const consumed = new Set<string>()
-  const out: ProjectBlockRow[] = []
-  for (const r of rows) {
-    if (consumed.has(r.id)) continue
-    // 答案块若在 canvas 里有 paired question, 跳过 —— 等遍历到 question 时再带它出列。
-    // 否则向下移动 question 时,answer 会被先消费,导致 question 拉不回它。
-    if (r.slot === 'answer' && r.block.paired_block_id
-        && byBlockId.has(r.block.paired_block_id)) {
-      continue
-    }
-    out.push(r)
-    consumed.add(r.id)
-    const pid = r.block.paired_block_id
-    if (r.slot === 'question' && pid) {
-      const ans = byBlockId.get(pid)
-      if (ans && !consumed.has(ans.id)) {
-        out.push(ans)
-        consumed.add(ans.id)
-      }
-    }
-  }
-  return out
-}
-
 async function onUpdate() {
   // Sortable 的 DOM 操作和 v-model 同步在同一 tick 里;
   // 等下一 tick 再改 localList,否则 Vue diff 与 Sortable 的 DOM 状态错位,
@@ -73,7 +51,12 @@ async function onUpdate() {
   const stitched = restitchPairs(localList.value)
   const changed = stitched.some((r, i) => r.id !== localList.value[i].id)
   if (changed) localList.value = stitched
-  await projects.reorder(localList.value.map(r => r.id))
+  try {
+    await projects.reorder(localList.value.map(r => r.id))
+  } catch (e: any) {
+    localList.value = [...projects.canvasRows]
+    errorMsg.value = `重排失败，已恢复原顺序：${e?.message || e}`
+  }
 }
 
 // 从 BlockGrid 异组拖入。clone 已生成的占位 row 现在在 localList[idx],
@@ -85,12 +68,18 @@ async function onAdd(evt: { newIndex: number }) {
   // 删占位再调 store 插入到同一位置
   localList.value.splice(idx, 1)
   const withAnswer = !!projects.current?.drag_with_answer
-  await projects.addBlockAt(placeholder.block_id, withAnswer, idx)
+  try {
+    await projects.addBlockAt(placeholder.block_id, withAnswer, idx)
+  } catch (e: any) {
+    localList.value = [...projects.canvasRows]
+    errorMsg.value = `添加题块失败：${e?.message || e}`
+  }
 }
 </script>
 
 <template>
   <div class="canvas">
+    <InlineError v-if="errorMsg" :message="errorMsg" @dismiss="errorMsg = null" />
     <CanvasHeader v-if="projects.currentId" />
     <VueDraggableNext
       v-if="projects.currentId"

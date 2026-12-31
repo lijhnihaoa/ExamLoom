@@ -43,8 +43,7 @@ binaries += [(str(dll), ".") for dll in sorted(gtk_bin.glob("*.dll"))]
 datas.append((str(fonts), "etc/fonts"))
 
 hiddenimports = []
-for pkg in ("uvicorn", "weasyprint", "pymupdf", "fitz", "pdfplumber",
-            "paper_splitter"):
+for pkg in ("uvicorn", "weasyprint", "pymupdf", "fitz", "paper_splitter"):
     hiddenimports += collect_submodules(pkg)
 
 a = Analysis(

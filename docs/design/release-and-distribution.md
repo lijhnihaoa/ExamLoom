@@ -6,7 +6,7 @@
 
 ## 构建与依赖
 
-构建在 GitHub Actions 的 Windows x64 runner 上联网完成，无需维护者准备任何依赖包或变量。`packaging/windows/build-online.py` 依次执行：`pip install -e ".[dev]"` 安装后端依赖、`npm ci` 安装前端依赖、下载并解包 Inno Setup / LibreOffice / GTK 运行库、用 PyInstaller 冻结应用、收集许可证并调用 Inno Setup 编译安装器。VC++ 运行库取自 runner 系统组件。
+构建在 GitHub Actions 的 Windows x64 runner 上联网完成，无需维护者准备任何依赖包或变量。`packaging/windows/build-online.py` 依次执行：`pip install -e .` 安装后端运行依赖、`npm ci` 安装前端依赖、下载并校验 Inno Setup / LibreOffice / GTK 运行库、用 PyInstaller 冻结应用、收集许可证并调用 Inno Setup 编译安装器。VC++ 运行库取自 runner 系统组件。
 
 在推正式 Tag 前，可将提交推到 `release-candidate/` 开头的分支，实跑同样的 CI、Windows 构建、安装验收和 SBOM 生成。结果在 Actions 查看，产品 Release 由版本 Tag 触发。
 

@@ -376,4 +376,190 @@ describe('papers store · 归档', () => {
     // 散题集仍置顶，恢复项在其后
     expect(store.papers.map(p => p.id)).toEqual(['scratchpad', 'p1'])
   })
+
+  it('archive 清理该卷缓存、silentRefreshTimer 并重评估轮询状态', async () => {
+    vi.useFakeTimers()
+    try {
+      const store = usePapers()
+      store.papers = [
+        { id: 'p1', filename: 'a.docx', file_type: 'docx', status: 'splitting', progress: 30 } as Paper,
+      ]
+      store.selectedId = 'p1'
+      store.blocks = [block('b1', 'p1')]
+      store.blocksCache.set('p1:question', [block('b1', 'p1')])
+      store.blocksCache.set('p1:answer', [block('a1', 'p1')])
+      store.blocksCache.set('p2:question', [block('b2', 'p2')])
+      store.ensurePapersPoll()
+      expect(store.papersPollTimer).not.toBeNull()
+      store.scheduleSilentRefresh()
+      expect(store.silentRefreshTimer).not.toBeNull()
+
+      vi.mocked(papersApi.setArchived).mockResolvedValue(
+        { id: 'p1', filename: 'a.docx', file_type: 'docx', status: 'splitting', progress: 30, archived: true } as Paper,
+      )
+
+      await store.archive('p1')
+
+      expect(store.selectedId).toBeNull()
+      expect(store.blocks).toEqual([])
+      expect(store.blocksCache.has('p1:question')).toBe(false)
+      expect(store.blocksCache.has('p1:answer')).toBe(false)
+      expect(store.blocksCache.has('p2:question')).toBe(true)
+      expect(store.silentRefreshTimer).toBeNull()
+      expect(store.papersPollTimer).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('papers store · SSE 自愈与竞态防护', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    FakeEventSource.instances = []
+    vi.stubGlobal('EventSource', FakeEventSource)
+  })
+
+  it('SSE error 后关闭失效连接，轮询接管同步为 done 并加载题块、停止轮询', async () => {
+    vi.useFakeTimers()
+    try {
+      const store = usePapers()
+      store.papers = [
+        { id: 'paper-a', filename: 'a.docx', file_type: 'docx', status: 'splitting', progress: 40 } as Paper,
+      ]
+      store.selectedId = 'paper-a'
+      store.subscribeOne('paper-a')
+      const es = FakeEventSource.instances[0]
+      expect(store.currentSubPid).toBe('paper-a')
+
+      // 触发 SSE 断开错误
+      es.emit('error', {})
+
+      expect(es.closed).toBe(true)
+      expect(store.currentSub).toBeNull()
+      expect(store.currentSubPid).toBeNull()
+      expect(store.papersPollTimer).not.toBeNull()
+
+      vi.spyOn(papersApi, 'list').mockResolvedValue([
+        { id: 'paper-a', filename: 'a.docx', file_type: 'docx', status: 'done', progress: 100 } as Paper,
+      ])
+      vi.mocked(papersApi.blocks).mockResolvedValue([block('b1', 'paper-a')])
+
+      await store.pollPapersList()
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(store.papers[0].status).toBe('done')
+      expect(store.papers[0].progress).toBe(100)
+      expect(papersApi.blocks).toHaveBeenCalledWith('paper-a', 'question')
+      expect(store.blocks.map(b => b.id)).toEqual(['b1'])
+      expect(store.papersPollTimer).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('在途的 silentReloadAndMerge 返回晚于新的 loadBlocks 时不覆盖新列表', async () => {
+    const silentReq = deferred<Block[]>()
+    const freshReq = deferred<Block[]>()
+    vi.mocked(papersApi.blocks)
+      .mockReturnValueOnce(silentReq.promise)
+      .mockReturnValueOnce(freshReq.promise)
+
+    const store = usePapers()
+    store.selectedId = 'paper-a'
+    store.blocks = [block('old', 'paper-a', { content_text: 'old' })]
+
+    const pSilent = store.silentReloadAndMerge()
+    const pLoad = store.loadBlocks()
+
+    freshReq.resolve([block('new-1', 'paper-a'), block('new-2', 'paper-a')])
+    await pLoad
+    expect(store.blocks.map(b => b.id)).toEqual(['new-1', 'new-2'])
+
+    silentReq.resolve([block('stale', 'paper-a')])
+    await pSilent
+
+    expect(store.blocks.map(b => b.id)).toEqual(['new-1', 'new-2'])
+  })
+
+  it('silentReloadAndMerge 合并 formulas_meta、image_meta、tables_meta、answer_items 与 content_text', async () => {
+    const store = usePapers()
+    store.selectedId = 'paper-a'
+    const existing = block('b1', 'paper-a', {
+      content_text: 'old text',
+      media_status: 'pending',
+      missing_media_count: 1,
+      formulas_meta: [],
+      image_meta: [],
+      tables_meta: [],
+      answer_items: [],
+    })
+    store.blocks = [existing]
+    const arrayRef = store.blocks
+
+    vi.mocked(papersApi.blocks).mockResolvedValue([
+      block('b1', 'paper-a', {
+        content_text: 'new text',
+        media_status: 'ready',
+        missing_media_count: 0,
+        formulas_meta: [{ kind: 'omml', mathml: '<math/>' }],
+        image_meta: [{ width_px: 100 }],
+        tables_meta: [{ rows: 1, cols: 1, cells: [['x']] }],
+        answer_items: [{ num: 1, content_text: 'A' }],
+      }),
+    ])
+
+    await store.silentReloadAndMerge()
+
+    expect(store.blocks).toBe(arrayRef)
+    expect(store.blocks[0].content_text).toBe('new text')
+    expect(store.blocks[0].media_status).toBe('ready')
+    expect(store.blocks[0].formulas_meta).toEqual([{ kind: 'omml', mathml: '<math/>' }])
+    expect(store.blocks[0].image_meta).toEqual([{ width_px: 100 }])
+    expect(store.blocks[0].tables_meta).toEqual([{ rows: 1, cols: 1, cells: [['x']] }])
+    expect(store.blocks[0].answer_items).toEqual([{ num: 1, content_text: 'A' }])
+  })
+
+  it('loadBlocks 与 silentReloadAndMerge 请求失败时不抛出未捕获异常', async () => {
+    const store = usePapers()
+    store.selectedId = 'paper-a'
+    store.blocks = [block('b1', 'paper-a')]
+    vi.mocked(papersApi.blocks).mockRejectedValue(new Error('network boom'))
+
+    await expect(store.loadBlocks()).resolves.toBeUndefined()
+    await expect(store.silentReloadAndMerge()).resolves.toBeUndefined()
+    expect(store.blocks.map(b => b.id)).toEqual(['b1'])
+  })
+
+  it('pollPapersList 发现当前 selectedId 已被后端删除时清空 selectedId、blocks、缓存与定时器', async () => {
+    vi.useFakeTimers()
+    try {
+      const store = usePapers()
+      store.papers = [
+        { id: 'paper-a', filename: 'a.docx', file_type: 'docx', status: 'splitting', progress: 50 } as Paper,
+        { id: 'paper-b', filename: 'b.docx', file_type: 'docx', status: 'done', progress: 100 } as Paper,
+      ]
+      store.selectedId = 'paper-a'
+      store.blocks = [block('b1', 'paper-a')]
+      store.blocksCache.set('paper-a:question', [block('b1', 'paper-a')])
+      store.scheduleSilentRefresh()
+      store.subscribeOne('paper-a')
+
+      vi.spyOn(papersApi, 'list').mockResolvedValue([
+        { id: 'paper-b', filename: 'b.docx', file_type: 'docx', status: 'done', progress: 100 } as Paper,
+      ])
+
+      await store.pollPapersList()
+
+      expect(store.selectedId).toBeNull()
+      expect(store.blocks).toEqual([])
+      expect(store.blocksCache.has('paper-a:question')).toBe(false)
+      expect(store.silentRefreshTimer).toBeNull()
+      expect(store.currentSub).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

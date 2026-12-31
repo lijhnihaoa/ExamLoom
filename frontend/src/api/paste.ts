@@ -6,6 +6,8 @@ export interface PasteDraft {
   content_text: string
   image_paths: string[]
   stripped_number: string | null
+  formulas?: Record<string, unknown>[]
+  tables?: Record<string, unknown>[]
 }
 
 export interface PreviewResult {
@@ -61,6 +63,11 @@ export const pasteApi = {
 
   tmpImageUrl: (relPath: string): string => {
     const base = api.defaults.baseURL || ''
-    return `${base}/media/${relPath}`
+    const encoded = relPath
+      .replace(/\\/g, '/')
+      .split('/')
+      .map(seg => encodeURIComponent(seg))
+      .join('/')
+    return `${base}/media/${encoded}`
   },
 }

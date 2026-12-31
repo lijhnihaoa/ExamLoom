@@ -33,3 +33,21 @@ def test_pdf_text_recognizes_section_header(tmp_path):
     assert len(sh) == 1
     assert sh[0].region == "question"
     assert "选择题" in (sh[0].content_text or "")
+
+
+def test_parse_pdf_text_closes_handle(monkeypatch):
+    import fitz
+    from paper_splitter.parsers import pdf_text
+
+    opened = []
+    real_open = fitz.open
+
+    def tracking_open(*args, **kwargs):
+        doc = real_open(*args, **kwargs)
+        opened.append(doc)
+        return doc
+
+    monkeypatch.setattr(pdf_text.fitz, "open", tracking_open)
+    parse_pdf_text(FIX / "sample_text.pdf")
+    assert len(opened) == 1
+    assert opened[0].is_closed

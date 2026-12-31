@@ -241,6 +241,8 @@ def add_block(pid: str, req: AddBlockReq, engine=Depends(get_engine)):
         block = s.get(Block, req.block_id)
         if not block:
             raise HTTPException(404, "block not found")
+        if block.type == "section_header":
+            raise HTTPException(400, "分节标题不能加入画布")
 
         with_answer = (req.drag_with_answer
                        if req.drag_with_answer is not None
@@ -300,9 +302,10 @@ def list_project_blocks(pid: str, engine=Depends(get_engine)):
         paper_ids: set[str] = set()
         for pb in rows:
             block = s.get(Block, pb.block_id)
+            if block is None:
+                continue
             items.append(_pb_to_dict(pb, block))
-            if block is not None:
-                paper_ids.add(block.paper_id)
+            paper_ids.add(block.paper_id)
 
         _attach_paper_labels(items, s)
 
@@ -382,36 +385,50 @@ def _merge_manual_answers(
         by_paper.setdefault(r.paper_id, {})[r.num] = r.content_text
 
     out: list[dict] = []
-    # `seen_papers_with_group` 记录"已在 parsed_groups 中出现过的 paper"——用于跳过虚拟 group 合成。
-    # `paper_manual_consumed` 记录"手动答案已被某个 group 吸收"——保证同 paper 多 group 时手动答案只挂第一个。
-    # 两个 set 时点重合但语义不同,不要合并。
     seen_papers_with_group: set[str] = set()
-    paper_manual_consumed: set[str] = set()
+    first_group_idx_by_paper: dict[str, int] = {}
+    existing_nums_by_paper: dict[str, set[int]] = {}
+
+    # 第一阶段：在每个既有 group 内原地精准覆盖同题号手动答案，绝不把跨组题号塞进第一组
     for g in parsed_groups:
         pid = g["paper_id"]
         seen_papers_with_group.add(pid)
+        first_group_idx_by_paper.setdefault(pid, len(out))
         manual_for_paper = by_paper.get(pid, {})
+        existing_nums = existing_nums_by_paper.setdefault(pid, set())
         items: list[dict] = []
-        existing_nums: set[int] = set()
         for it in g["answer_items"]:
             num = it.get("num")
             if num is None:
                 items.append(it)
                 continue
             existing_nums.add(num)
-            if pid not in paper_manual_consumed and num in manual_for_paper:
+            if num in manual_for_paper:
                 items.append({**it,
                               "content_text": manual_for_paper[num],
                               "manual": True})
             else:
                 items.append({**it, "manual": False})
-        if pid not in paper_manual_consumed:
-            for num, text in manual_for_paper.items():
-                if num not in existing_nums:
-                    items.append({"num": num, "content_text": text, "manual": True})
-            paper_manual_consumed.add(pid)
         items.sort(key=lambda i: (i.get("num") if i.get("num") is not None else float("inf")))
         out.append({**g, "answer_items": items})
+
+    # 第二阶段：仅将未出现在该卷任何 parsed_groups 的纯新增题号追加到首个 group
+    for pid, first_idx in first_group_idx_by_paper.items():
+        manual_for_paper = by_paper.get(pid)
+        if not manual_for_paper:
+            continue
+        existing_nums = existing_nums_by_paper.get(pid, set())
+        unmatched = [
+            {"num": num, "content_text": text, "manual": True}
+            for num, text in manual_for_paper.items()
+            if num not in existing_nums
+        ]
+        if unmatched:
+            merged_items = out[first_idx]["answer_items"] + unmatched
+            merged_items.sort(
+                key=lambda i: (i.get("num") if i.get("num") is not None else float("inf"))
+            )
+            out[first_idx]["answer_items"] = merged_items
 
     # 没有任何 answer Block 但有手动答案的 paper —— 造虚拟 group
     for pid in paper_ids:
@@ -489,10 +506,14 @@ def export(
         # question 按位置赋号; answer 按 paired_block_id 取对应 question 号
         # (同 paired 多次出现时按顺序对应); 孤儿 answer 走 fallback 计数。
         # 单纯按 block_id 做 Map key 会让"同一题块加 2 次"的两行重号。
+        valid_pbs: list[ProjectBlock] = []
         blocks_by_pb_id: dict[str, "Block"] = {}
         dn_rows: list[DisplayNumberRow] = []
         for pb in pbs:
             block = s.get(Block, pb.block_id)
+            if block is None:
+                continue
+            valid_pbs.append(pb)
             blocks_by_pb_id[pb.id] = block
             dn_rows.append(DisplayNumberRow(
                 slot=pb.slot,
@@ -502,7 +523,7 @@ def export(
         display_numbers = compute_display_numbers(dn_rows)
 
         # 先收集 paper_ids 和 answer_groups, 才能给每行算 is_big_question
-        paper_ids: set[str] = {blocks_by_pb_id[pb.id].paper_id for pb in pbs}
+        paper_ids: set[str] = {blocks_by_pb_id[pb.id].paper_id for pb in valid_pbs}
 
         from paper_splitter.exporters.modes import compute_effective_mode
         from paper_splitter.routers.papers import _answer_items
@@ -520,6 +541,7 @@ def export(
         # 占位符,前端那个不需要这层信息。两个 dict 同名但内容不同。
         answer_groups = [
             {
+                "block_id": b.id,
                 "paper_id": b.paper_id,
                 "answer_items": _answer_items(b.answer_items),
                 "formulas": _formulas_full(b.formulas),
@@ -541,7 +563,7 @@ def export(
         ]
 
         rows = []
-        for pb, disp in zip(pbs, display_numbers):
+        for pb, disp in zip(valid_pbs, display_numbers):
             block = blocks_by_pb_id[pb.id]
             paper = s.get(Paper, block.paper_id)
             num_label = _num_label(block)
@@ -554,6 +576,8 @@ def export(
                     paper_id=block.paper_id,
                     original_number=block.original_number,
                     answer_groups=ag_for_check,
+                    content_text=block.content_json,
+                    paired_block_id=block.paired_block_id,
                 ),
                 "block": {
                     "id": block.id,
@@ -565,6 +589,7 @@ def export(
                     "paper_filename": paper.filename if paper else "",
                     "paper_label": paper_short_label(paper.filename) if paper else "",
                     "original_number": block.original_number,
+                    "paired_block_id": block.paired_block_id,
                     "num_label": num_label,
                     # 导出来源标签:与组卷区完全一致的逗号分段+题号(散题集/无来源为空)。
                     "source_label": (

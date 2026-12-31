@@ -89,46 +89,96 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: 下载并解包 Inno Setup
         shell: pwsh
+        env:
+          EXPECTED_INNO_SHA256: ${{ vars.EXPECTED_INNO_SHA256 }}
+          EXPECTED_INNO_CHS_SHA256: ${{ vars.EXPECTED_INNO_CHS_SHA256 }}
         run: |
           $tools = Join-Path $env:RUNNER_TEMP 'online-tools'
           New-Item -ItemType Directory -Force $tools | Out-Null
           $exe = Join-Path $tools 'innosetup.exe'
           Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_4_3/innosetup-6.4.3.exe' -OutFile $exe -UseBasicParsing
+          $item = Get-Item -LiteralPath $exe
+          if ($item.Length -lt 4MB) { throw "Inno Setup 安装包体积异常：$($item.Length) 字节" }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
+          $sig = Get-AuthenticodeSignature -LiteralPath $exe
+          Write-Host "innosetup-6.4.3.exe size=$($item.Length) sha256=$hash signature=$($sig.Status)"
+          if ($env:EXPECTED_INNO_SHA256 -and $hash -ne $env:EXPECTED_INNO_SHA256.Trim().ToLowerInvariant()) {
+            throw "Inno Setup SHA-256 不匹配：实际 $hash，期望 $($env:EXPECTED_INNO_SHA256)"
+          }
+          if ($sig.Status -eq 'HashMismatch') { throw 'Inno Setup 文件签名哈希损坏' }
           $p = Start-Process -FilePath $exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER','/NOICONS','/PORTABLE=1',("/DIR={0}" -f (Join-Path $tools 'inno')) -Wait -PassThru -WindowStyle Hidden
           if ($p.ExitCode -ne 0) { throw "Inno 解包失败：$($p.ExitCode)" }
           New-Item -ItemType Directory -Force (Join-Path $tools 'inno\Languages') | Out-Null
-          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/jrsoftware/issrc/is-6_4_3/Files/Languages/Unofficial/ChineseSimplified.isl' -OutFile (Join-Path $tools 'inno\Languages\ChineseSimplified.isl') -UseBasicParsing
+          $isl = Join-Path $tools 'inno\Languages\ChineseSimplified.isl'
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/jrsoftware/issrc/is-6_4_3/Files/Languages/Unofficial/ChineseSimplified.isl' -OutFile $isl -UseBasicParsing
+          $islItem = Get-Item -LiteralPath $isl
+          if ($islItem.Length -lt 5KB) { throw "ChineseSimplified.isl 体积异常：$($islItem.Length) 字节" }
+          $islContent = Get-Content -LiteralPath $isl -Raw -Encoding UTF8
+          if ($islContent -notmatch '\[LangOptions\]') { throw 'ChineseSimplified.isl 内容无效，缺少 [LangOptions]' }
+          $islHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $isl).Hash.ToLowerInvariant()
+          Write-Host "ChineseSimplified.isl size=$($islItem.Length) sha256=$islHash"
+          if ($env:EXPECTED_INNO_CHS_SHA256 -and $islHash -ne $env:EXPECTED_INNO_CHS_SHA256.Trim().ToLowerInvariant()) {
+            throw "ChineseSimplified.isl SHA-256 不匹配：实际 $islHash，期望 $($env:EXPECTED_INNO_CHS_SHA256)"
+          }
           "INNO_ISCC=$($tools)\inno\ISCC.exe" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: 下载并解包 LibreOffice
         shell: pwsh
+        env:
+          EXPECTED_LIBREOFFICE_SHA256: ${{ vars.EXPECTED_LIBREOFFICE_SHA256 }}
         run: |
           $tools = Join-Path $env:RUNNER_TEMP 'online-tools'
           $msi = Join-Path $tools 'libreoffice.msi'
-          Invoke-WebRequest -Uri 'https://download.documentfoundation.org/libreoffice/stable/26.2.7/win/x86_64/LibreOffice_26.2.7_Win_x86-64.msi' -OutFile $msi -UseBasicParsing
+          Invoke-WebRequest -Uri 'https://downloadarchive.documentfoundation.org/libreoffice/old/26.2.7.2/win/x86_64/LibreOffice_26.2.7.2_Win_x86-64.msi' -OutFile $msi -UseBasicParsing
+          $item = Get-Item -LiteralPath $msi
+          if ($item.Length -lt 100MB) { throw "LibreOffice 安装包体积异常：$($item.Length) 字节" }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $msi).Hash.ToLowerInvariant()
+          $sig = Get-AuthenticodeSignature -LiteralPath $msi
+          Write-Host "LibreOffice_26.2.7.2_Win_x86-64.msi size=$($item.Length) sha256=$hash signature=$($sig.Status)"
+          if ($env:EXPECTED_LIBREOFFICE_SHA256 -and $hash -ne $env:EXPECTED_LIBREOFFICE_SHA256.Trim().ToLowerInvariant()) {
+            throw "LibreOffice SHA-256 不匹配：实际 $hash，期望 $($env:EXPECTED_LIBREOFFICE_SHA256)"
+          }
+          if ($sig.Status -ne 'Valid') { throw "LibreOffice MSI 签名校验未通过：$($sig.Status)" }
           $lo = Join-Path $tools 'lo-extract'
-          msiexec /a $msi /qn TARGETDIR=$lo | Out-Null
+          $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList '/a', "`"$msi`"", '/qn', "TARGETDIR=`"$lo`"" -Wait -PassThru -WindowStyle Hidden
+          if ($p.ExitCode -ne 0) { throw "LibreOffice 解包失败，msiexec 退出码：$($p.ExitCode)" }
           $soffice = Get-ChildItem -Path $lo -Recurse -Filter 'soffice.exe' | Where-Object { $_.FullName -match '\\program\\soffice\.exe$' } | Select-Object -First 1
           if (-not $soffice) { throw '未找到 LibreOffice program\soffice.exe' }
           "LIBREOFFICE_DIR=$($soffice.Directory.Parent.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: 下载并解包 GTK3 运行库
         shell: pwsh
+        env:
+          EXPECTED_GTK_SHA256: ${{ vars.EXPECTED_GTK_SHA256 }}
         run: |
           $tools = Join-Path $env:RUNNER_TEMP 'online-tools'
           $exe = Join-Path $tools 'gtk-runtime.exe'
           Invoke-WebRequest -Uri 'https://github.com/tschoonj/GTK-for-Windows-Runtime-Environment-Installer/releases/download/2022-01-04/gtk3-runtime-3.24.31-2022-01-04-ts-win64.exe' -OutFile $exe -UseBasicParsing
+          $item = Get-Item -LiteralPath $exe
+          if ($item.Length -lt 20MB) { throw "GTK3 安装包体积异常：$($item.Length) 字节" }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
+          $sig = Get-AuthenticodeSignature -LiteralPath $exe
+          Write-Host "gtk3-runtime-3.24.31-2022-01-04-ts-win64.exe size=$($item.Length) sha256=$hash signature=$($sig.Status)"
+          if ($env:EXPECTED_GTK_SHA256 -and $hash -ne $env:EXPECTED_GTK_SHA256.Trim().ToLowerInvariant()) {
+            throw "GTK3 运行库 SHA-256 不匹配：实际 $hash，期望 $($env:EXPECTED_GTK_SHA256)"
+          }
+          if ($sig.Status -eq 'HashMismatch') { throw 'GTK3 运行库文件签名哈希损坏' }
           $gtk = Join-Path $tools 'gtk'
           New-Item -ItemType Directory -Force $gtk | Out-Null
           $p = Start-Process -FilePath $exe -ArgumentList '/S', "/D=$gtk" -PassThru -WindowStyle Hidden
-          $deadline = (Get-Date).AddSeconds(240)
+          $exited = $p.WaitForExit(180000)
+          if (-not $exited -and -not $p.HasExited) {
+            Write-Warning 'GTK3 安装进程超过 180 秒未退出，执行兜底终止。'
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          } elseif ($p.ExitCode -ne 0) {
+            throw "GTK3 解包失败，退出码：$($p.ExitCode)"
+          }
           $fonts = Join-Path $gtk 'etc\fonts\fonts.conf'
           $dll = Join-Path $gtk 'bin\libgtk-3-0.dll'
           $license = Join-Path $gtk 'gtk3-runtime\license.txt'
-          while ((Get-Date) -lt $deadline -and -not ((Test-Path $fonts) -and (Test-Path $dll) -and (Test-Path $license))) { Start-Sleep -Seconds 3 }
-          Start-Sleep -Seconds 3
-          if (-not (Test-Path $fonts)) { throw 'GTK 解包缺 etc\fonts\fonts.conf' }
-          if (-not (Test-Path $dll)) { throw 'GTK 解包缺 bin\libgtk-3-0.dll' }
-          if (-not (Test-Path $license)) { throw 'GTK 解包缺 gtk3-runtime\license.txt' }
-          if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          foreach ($required in $fonts, $dll, $license) {
+            if (-not (Test-Path -LiteralPath $required -PathType Leaf) -or (Get-Item -LiteralPath $required).Length -eq 0) {
+              throw "GTK 解包缺失或为空：$required"
+            }
+          }
           "GTK3_RUNTIME_BIN=$gtk\bin" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: 准备 VC++ 运行库
         shell: pwsh

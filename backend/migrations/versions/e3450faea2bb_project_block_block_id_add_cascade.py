@@ -36,7 +36,13 @@ def upgrade() -> None:
             FOREIGN KEY(block_id)   REFERENCES blocks (id)   ON DELETE CASCADE
         )
     """)
-    op.execute("INSERT INTO project_blocks_new SELECT id, project_id, block_id, slot, sort_order, options_json, created_at FROM project_blocks")
+    op.execute(
+        "INSERT INTO project_blocks_new "
+        "SELECT id, project_id, block_id, slot, sort_order, options_json, created_at "
+        "FROM project_blocks "
+        "WHERE block_id IN (SELECT id FROM blocks) "
+        "AND project_id IN (SELECT id FROM projects)"
+    )
     op.execute("DROP TABLE project_blocks")
     op.execute("ALTER TABLE project_blocks_new RENAME TO project_blocks")
     op.execute("CREATE INDEX idx_pb_project_order ON project_blocks (project_id, sort_order)")

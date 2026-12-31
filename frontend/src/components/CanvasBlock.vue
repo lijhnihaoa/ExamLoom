@@ -16,7 +16,7 @@ const projects = useProjects()
 
 const studentBlankPx = computed(() => {
   if (!projects.hideAnswers) return 0
-  if (!isBigQuestion(props.row, projects.answerGroups)) return 0
+  if (!isBigQuestion(props.row, projects.answerGroups, props.row.block.content_text)) return 0
   const lines = projects.current?.student_answer_lines ?? 8
   return lines * 8  // 每行 8mm; CSS 用 mm 单位
 })
@@ -67,6 +67,10 @@ function cellSpan(tableIdx: number, rowIdx: number, cellIdx: number): number {
   return props.row.block.tables_meta?.[tableIdx - 1]?.cell_spans?.[rowIdx]?.[cellIdx] ?? 1
 }
 
+function cellRowSpan(tableIdx: number, rowIdx: number, cellIdx: number): number {
+  return props.row.block.tables_meta?.[tableIdx - 1]?.cell_rowspans?.[rowIdx]?.[cellIdx] ?? 1
+}
+
 function imageStyle(idx: number) {
   const pct = props.row.block.image_meta?.[idx]?.display_width_pct
   return pct ? { maxWidth: `${pct}%` } : undefined
@@ -103,10 +107,13 @@ function imageStyle(idx: number) {
       ><tr
         v-for="(row, ri) in props.row.block.tables_meta?.[part.idx - 1]?.cells || []"
         :key="ri"
-      ><td
+      ><template
         v-for="(cell, ci) in row"
         :key="ci"
+      ><td
+        v-if="cellRowSpan(part.idx, ri, ci) !== 0"
         :colspan="cellSpan(part.idx, ri, ci)"
+        :rowspan="cellRowSpan(part.idx, ri, ci) > 1 ? cellRowSpan(part.idx, ri, ci) : undefined"
       ><template
         v-for="(cellPart, cpi) in splitContent(cell)"
         :key="cpi"
@@ -117,7 +124,7 @@ function imageStyle(idx: number) {
         :mathml="props.row.block.formulas_meta?.[cellPart.idx - 1]?.mathml"
         :kind="props.row.block.formulas_meta?.[cellPart.idx - 1]?.kind"
         :height-em="props.row.block.formulas_meta?.[cellPart.idx - 1]?.height_em"
-      /><template v-else-if="cellPart.kind === 'text'">{{ cellPart.value }}</template><template v-else>{{ cell }}</template></template></td></tr></table><template v-else>{{ part.value }}</template></template></pre>
+      /><template v-else-if="cellPart.kind === 'text'">{{ cellPart.value }}</template><template v-else>{{ cell }}</template></template></td></template></tr></table><template v-else>{{ part.value }}</template></template></pre>
 
       <div v-if="props.answerItem" class="cb-ans">
         <b>答案：</b><template
