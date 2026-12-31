@@ -4,7 +4,7 @@ import sys
 import threading
 
 from sqlalchemy import create_engine, event, inspect
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Engine, URL
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from sqlalchemy.pool import NullPool
 
@@ -34,7 +34,19 @@ def _default_alembic_paths() -> tuple[Path, Path]:
     return backend_dir / "alembic.ini", backend_dir / "migrations"
 
 
-def make_engine(url: str):
+def sqlite_url(db_path: Path | str) -> URL:
+    """构造结构化 SQLite URL，避免 SQLAlchemy 2.1 对路径中的 %xx 执行 URL 百分号解码。"""
+    return URL.create("sqlite", database=str(db_path))
+
+
+def make_engine(url: str | URL):
+    if (
+        isinstance(url, str)
+        and url.startswith("sqlite:///")
+        and "?" not in url
+        and url != "sqlite:///:memory:"
+    ):
+        url = sqlite_url(url[len("sqlite:///"):])
     engine = create_engine(url, future=True,
                            connect_args={"check_same_thread": False})
 
@@ -137,7 +149,7 @@ def run_db_migrations(
         return
 
     probe_engine = create_engine(
-        f"sqlite:///{target_db}", future=True, poolclass=NullPool
+        sqlite_url(target_db), future=True, poolclass=NullPool
     )
     has_papers = False
     current_rev: str | None = None
@@ -187,10 +199,10 @@ def get_or_create_engine(db_path: Path) -> Engine:
                 script_location=migrations_dir,
                 db_path=resolved,
             )
-            engine = make_engine(f"sqlite:///{resolved}")
+            engine = make_engine(sqlite_url(resolved))
         else:
             import paper_splitter.models  # noqa: F401
-            engine = make_engine(f"sqlite:///{resolved}")
+            engine = make_engine(sqlite_url(resolved))
             Base.metadata.create_all(engine)
 
         _ENGINES[resolved] = engine

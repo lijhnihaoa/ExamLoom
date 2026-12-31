@@ -485,13 +485,48 @@ def test_percent_character_in_paths_does_not_crash_configparser(tmp_path, monkey
 
     db_file = home / "paper_splitter.db"
     assert db_file.exists()
-    verify_engine = create_engine(f"sqlite:///{db_file}")
+    verify_engine = create_engine(sa.engine.URL.create("sqlite", database=str(db_file)))
     try:
         tables = set(inspect(verify_engine).get_table_names())
         assert "paper_manual_answers" in tables
         assert set(Base.metadata.tables.keys()).issubset(tables)
     finally:
         verify_engine.dispose()
+
+
+def test_percent_encoded_path_survives_sqlalchemy21_url_unquoting(tmp_path, monkeypatch):
+    """回归测试：SQLAlchemy 2.1 会对字符串 sqlite:///... 执行 percent-unquote (%20 -> 空格)，
+    迁移与受管 Engine 必须通过 URL.create 传递原始文件路径，不得因 %20 被解码为空格而打不开库。"""
+    import urllib.parse
+    import sqlalchemy.engine.create as sa_create
+    import paper_splitter.db as db_mod
+
+    real_create_engine = sa_create.create_engine
+
+    def sa21_strict_create_engine(url, *args, **kwargs):
+        if isinstance(url, str) and url.startswith("sqlite:///") and url != "sqlite:///:memory:":
+            raw_db = url[len("sqlite:///"):]
+            url = sa.engine.URL.create("sqlite", database=urllib.parse.unquote(raw_db))
+        return real_create_engine(url, *args, **kwargs)
+
+    monkeypatch.setattr(sa, "create_engine", sa21_strict_create_engine)
+    monkeypatch.setattr(sa_create, "create_engine", sa21_strict_create_engine)
+    monkeypatch.setattr(db_mod, "create_engine", sa21_strict_create_engine)
+
+    home = tmp_path / "dir%20home%percent"
+    home.mkdir()
+    monkeypatch.setenv("PAPER_SPLITTER_HOME", str(home))
+
+    launcher = _load_launcher()
+    launcher.run_migrations(ALEMBIC_INI, MIGRATIONS_DIR)
+
+    db_file = home / "paper_splitter.db"
+    assert db_file.exists()
+    try:
+        eng = get_or_create_engine(db_file)
+        assert "paper_manual_answers" in set(inspect(eng).get_table_names())
+    finally:
+        dispose_engine(db_file)
 
 
 def test_offline_sql_upgrade_succeeds_without_attribute_error(tmp_path, monkeypatch):

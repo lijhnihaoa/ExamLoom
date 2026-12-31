@@ -2,7 +2,8 @@ import os
 from pathlib import Path
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import create_engine, pool
+from sqlalchemy.engine import URL
 
 from paper_splitter.db import Base
 import paper_splitter.models  # noqa: F401  注册所有表
@@ -11,20 +12,25 @@ target_metadata = Base.metadata
 config = context.config
 
 # 动态解析数据库路径：优先取编程调用传入的 db_path，否则依 PAPER_SPLITTER_HOME（回退 ~/.paper_splitter）
-# 注意：ConfigParser 会对 % 做插值解析，包含 % 的路径必须转义为 %%
+# 注意：SQLAlchemy 2.1 会对字符串形式的 sqlite:///... 做 URL 百分号解码（%20 -> 空格），
+# 因此在线迁移直接使用 URL.create("sqlite", database=...) 传递原始文件路径；
+# 同时将转义 %% 后的字符串写回 sqlalchemy.url 供离线 --sql 模式使用。
 _attr_db_path = config.attributes.get("db_path")
 if _attr_db_path is not None:
     _db_path = Path(_attr_db_path).expanduser()
 else:
     _home = os.environ.get("PAPER_SPLITTER_HOME") or str(Path.home() / ".paper_splitter")
     _db_path = Path(_home).expanduser() / "paper_splitter.db"
-config.set_main_option("sqlalchemy.url", f"sqlite:///{_db_path}".replace("%", "%%"))
+_db_url = URL.create("sqlite", database=str(_db_path))
+config.set_main_option(
+    "sqlalchemy.url",
+    _db_url.render_as_string(hide_password=False).replace("%", "%%"),
+)
 
 
 def run_migrations_online() -> None:
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
+    connectable = create_engine(
+        _db_url,
         poolclass=pool.NullPool,
     )
     try:

@@ -31,7 +31,8 @@ def test_run_migrations_creates_schema(tmp_path, monkeypatch):
 
     db = home / "paper_splitter.db"
     assert db.exists()
-    engine = create_engine(f"sqlite:///{db}")
+    from sqlalchemy.engine import URL
+    engine = create_engine(URL.create("sqlite", database=str(db)))
     try:
         tables = set(inspect(engine).get_table_names())
     finally:
@@ -52,7 +53,8 @@ def test_run_migrations_percent_in_home_path(tmp_path, monkeypatch):
 
     db = home / "paper_splitter.db"
     assert db.exists()
-    engine = create_engine(f"sqlite:///{db}")
+    from sqlalchemy.engine import URL
+    engine = create_engine(URL.create("sqlite", database=str(db)))
     try:
         tables = set(inspect(engine).get_table_names())
     finally:
