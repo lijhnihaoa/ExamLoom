@@ -86,6 +86,29 @@ def test_safe_subpath_blocks_traversal_and_absolute_paths(tmp_path):
             safe_subpath(root, bad)
 
 
+def test_safe_subpath_blocks_backslash_traversal_under_posix_semantics(tmp_path, monkeypatch):
+    """回归测试：Linux PosixPath 不把 '\\' 当作分隔符，safe_subpath 必须先将 '\\' 归一化为 '/'。"""
+    import paper_splitter.services.paths as paths_mod
+
+    root = tmp_path / "root"
+    root.mkdir()
+    real_path = Path
+
+    def posix_like_path(arg):
+        s = str(arg)
+        # 模拟 PosixPath：若调用方未先将相对路径中的 '\' 归一化为 '/'，则 '\' 只会作为普通文件名字符
+        if "\\" in s and not real_path(s).is_absolute():
+            return real_path(s.replace("\\", "_LITERAL_BACKSLASH_"))
+        return real_path(s)
+
+    monkeypatch.setattr(paths_mod, "Path", posix_like_path)
+
+    assert safe_subpath(root, "sub\\img_0.png") == (root / "sub" / "img_0.png").resolve()
+    for bad in ("..\\outside", "sub\\..\\..\\outside"):
+        with pytest.raises(UnsafePathError):
+            safe_subpath(root, bad)
+
+
 def test_paper_dir_path_is_readonly_and_resolve_media_path_works(tmp_path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir()

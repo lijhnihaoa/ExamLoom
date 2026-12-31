@@ -33,7 +33,8 @@ def safe_subpath(root: Path, rel: str | Path) -> Path:
     if rel_str.startswith(("/", "\\")) or ":" in rel_str:
         raise UnsafePathError(f"禁止绝对路径或盘符路径: {rel_str!r}")
 
-    rel_path = Path(rel_str)
+    # 统一将反斜杠归一化为正斜杠，确保 POSIX (Linux/macOS) 下同样识别 '..\' 路径穿越
+    rel_path = Path(rel_str.replace("\\", "/"))
     if rel_path.is_absolute() or rel_path.drive or rel_path.root:
         raise UnsafePathError(f"禁止绝对路径或根路径: {rel_str!r}")
 
